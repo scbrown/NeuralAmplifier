@@ -156,8 +156,12 @@ class GameHostTrialRunner:
             detail = f"fixture_arms.sh exited {returncode}: {stderr.strip()[:300]}"
         elif not rows:
             detail = f"arm {seed.label!r} reported no turns"
-        elif len(rows) < max(1, self.turns - 1):
-            detail = f"arm {seed.label!r} reported only {len(rows)} samples for {self.turns} turns"
+        elif len(rows) != self.turns:
+            # The harness emits the baseline plus one sample per advanced turn: TURNS rows.
+            detail = (
+                f"arm {seed.label!r} reported {len(rows)} samples; a complete arm has "
+                f"{self.turns} (the baseline plus {self.turns - 1} advanced turns)"
+            )
         else:
             header = re.search(
                 rf"^=== ARM {re.escape(seed.label)} +start_turn=(\d+)\b", stdout, re.MULTILINE
@@ -214,11 +218,18 @@ class GameHostTrialRunner:
         rows: list[dict[str, float]],
         control: list[dict[str, float]],
     ) -> TrialReport:
-        if len(control) < len(rows) or not control:
+        turns = [r.get("turn") for r in rows]
+        if not control or [c.get("turn") for c in control[: len(rows)]] != turns:
+            # Compared turn for turn: a candidate whose samples skip a turn the control's do not
+            # would count extra turns of natural growth as the skill's effect.
             return TrialReport(
                 seed,
                 "fail",
-                script_error={"failure": "host", "detail": "control has no matching sample index"},
+                script_error={
+                    "failure": "host",
+                    "detail": "candidate and control sampled different turns "
+                    f"({turns} vs {[c.get('turn') for c in control[: len(rows)]]})",
+                },
             )
         if skill.check is None:
             return TrialReport(seed, "fail", refusals=(Refusal("save", "no success check"),))

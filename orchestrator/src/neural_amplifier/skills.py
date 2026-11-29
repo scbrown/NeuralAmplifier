@@ -243,30 +243,23 @@ def content_hash(code: str, check: SuccessCheck | None = None) -> str:
     if check is None:
         return hashlib.sha256(code.encode("utf-8")).hexdigest()
     # Normalised so equal checks hash alike (a target of 1 and 1.0 are the same claim).
-    claim = json.dumps(
-        [
-            check.metric,
-            check.comparator,
-            float(check.target),
-            int(check.horizon_turns),
-            check.relative,
-        ],
-        separators=(",", ":"),
-    )
+    # ``relative`` joins the claim only when set, so every existing absolute check keeps the hash
+    # it already has (a version's identity must not move because a field was added).
+    fields: list[object] = [
+        check.metric,
+        check.comparator,
+        float(check.target),
+        int(check.horizon_turns),
+    ]
+    if check.relative:
+        fields.append(True)
+    claim = json.dumps(fields, separators=(",", ":"))
     return hashlib.sha256(f"{code}\0check:{claim}".encode()).hexdigest()
 
 
 def hash_matches(skill: Skill) -> bool:
     """Whether ``skill.hash`` is its content hash (code+check, or a legacy code-only hash)."""
-    legacy = None
-    if skill.check is not None and not skill.check.relative:
-        check = skill.check
-        claim = json.dumps(
-            [check.metric, check.comparator, float(check.target), int(check.horizon_turns)],
-            separators=(",", ":"),
-        )
-        legacy = hashlib.sha256(f"{skill.code}\0check:{claim}".encode()).hexdigest()
-    return skill.hash in {content_hash(skill.code, skill.check), legacy} or (
+    return skill.hash == content_hash(skill.code, skill.check) or (
         (skill.check is None or not skill.check.relative) and skill.hash == content_hash(skill.code)
     )
 

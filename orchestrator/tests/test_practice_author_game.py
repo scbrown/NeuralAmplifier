@@ -18,7 +18,7 @@ from neural_amplifier.brain import BrainError
 from neural_amplifier.practice import Goal, Seed, loop
 from neural_amplifier.practice_author import DEFAULT_AUTHOR_MODEL, ModelAuthor, parse_draft
 from neural_amplifier.practice_game import FIXTURE_ARMS, GameHostTrialRunner, parse_arms
-from neural_amplifier.skills import SkillStore, SuccessCheck
+from neural_amplifier.skills import SkillStore, SuccessCheck, content_hash
 
 BROKEN = 'def on_decision(view):\n    return choose(view["colony_pods"][0], "expand")\n'
 CHECK = {"metric": "base_count", "comparator": "at_least", "target": 6, "horizon_turns": 25}
@@ -203,7 +203,9 @@ def test_judge_applies_the_baseline_and_reads_the_last_turn(tmp_path) -> None:
     runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True, run=StubProcess())
     seed = Seed("m1_turn40", "paid")
     runner.controls[seed] = (
-        parse_arms(ARMS_OUT.replace("energy_reserves=43", "energy_reserves=42"))[seed.label],
+        parse_arms(ARMS_OUT.replace("energy_reserves=43", "energy_reserves=42"), include_turn=True)[
+            seed.label
+        ],
         None,
     )
     # Engine-reported reserves rise from 42 to 43.
@@ -250,7 +252,7 @@ def test_control_requires_strict_improvement(
         }
     )
     control_out = ARMS_OUT.replace("energy_reserves=43", f"energy_reserves={control}")
-    runner.controls[seed] = (parse_arms(control_out)["paid"], None)
+    runner.controls[seed] = (parse_arms(control_out, include_turn=True)["paid"], None)
     report = runner.judge(
         skill, seed, 0, ARMS_OUT.replace("energy_reserves=43", f"energy_reserves={candidate}")
     )
@@ -319,3 +321,56 @@ def test_game_environment_removes_virtualenv_bins(tmp_path):
     )
     assert "VIRTUAL_ENV" not in runner.env
     assert runner.env["PATH"] == "/usr/bin:/bin"
+
+
+THREE_TURNS = """=== ARM paid start_turn=42   setup: none
+    turn=42 energy_reserves=40
+    turn=43 energy_reserves=41
+    turn=44 energy_reserves=42
+=== done
+"""
+
+
+def test_a_candidate_that_skipped_a_turn_is_not_compared_with_the_control(tmp_path):
+    # Identical natural growth per turn: +1 a turn. The candidate's samples skip turn 43 and so
+    # reach turn 45; compared by index it would "beat" the control by a turn of free growth.
+    runner = GameHostTrialRunner(tmp_path, turns=3, enabled=True, run=StubProcess())
+    seed = Seed("fixture", "paid")
+    runner.controls[seed] = (parse_arms(THREE_TURNS, include_turn=True)["paid"], None)
+    skipped = THREE_TURNS.replace(
+        "turn=43 energy_reserves=41", "turn=44 energy_reserves=42"
+    ).replace("turn=44 energy_reserves=42\n=== done", "turn=45 energy_reserves=43\n=== done")
+    check = {
+        "metric": "energy_reserves",
+        "comparator": "at_least",
+        "target": 43,
+        "horizon_turns": 3,
+    }
+    report = runner.judge(_skill(check), seed, 0, skipped)
+    assert report.verdict == "fail"
+    assert report.script_error["failure"] == "host"
+    assert "different turns" in report.script_error["detail"]
+
+
+@pytest.mark.parametrize("turns", [3, 4])
+def test_an_arm_must_report_every_requested_sample(tmp_path, turns):
+    # The harness emits the baseline plus TURNS-1 advanced samples: exactly TURNS rows.
+    runner = GameHostTrialRunner(tmp_path, turns=turns, enabled=True, run=StubProcess(THREE_TURNS))
+    rows, error = runner._rows(Seed("fixture", "paid"), 0, THREE_TURNS, "")
+    if turns == 3:
+        assert error is None and len(rows) == 3
+    else:
+        assert error is not None and "a complete arm has 4" in error["detail"]
+
+
+def test_an_absolute_check_keeps_the_hash_it_had_before_relative_existed():
+    import hashlib
+
+    check = SuccessCheck("labs_output", "at_least", 11, 6)
+    code = "def on_decision(view):\n    return None\n"
+    legacy = hashlib.sha256(f'{code}\0check:["labs_output","at_least",11.0,6]'.encode()).hexdigest()
+    assert content_hash(code, check) == legacy
+    relative = SuccessCheck("labs_output", "at_least", 1, 6, relative=True)
+    assert content_hash(code, relative) != content_hash(
+        code, SuccessCheck("labs_output", "at_least", 1, 6)
+    )
