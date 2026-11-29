@@ -233,8 +233,26 @@ def lint(code: str) -> list[str]:
 # --------------------------------------------------------------------------------------------
 
 
-def content_hash(code: str) -> str:
-    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+def content_hash(code: str, check: SuccessCheck | None = None) -> str:
+    """A version's identity: the code alone, or the code and its success check.
+
+    The check is part of what a version claims, so the same code under a new check is a new
+    version with a new hash, and its ``supersedes`` names the prior one rather than itself. With
+    no check the hash is the code's own sha256, exactly as before checks existed.
+    """
+    if check is None:
+        return hashlib.sha256(code.encode("utf-8")).hexdigest()
+    # Normalised so equal checks hash alike (a target of 1 and 1.0 are the same claim).
+    claim = json.dumps(
+        [check.metric, check.comparator, float(check.target), int(check.horizon_turns)],
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(f"{code}\0check:{claim}".encode()).hexdigest()
+
+
+def hash_matches(skill: Skill) -> bool:
+    """Whether ``skill.hash`` is its content hash (code+check, or a legacy code-only hash)."""
+    return skill.hash in {content_hash(skill.code, skill.check), content_hash(skill.code)}
 
 
 @dataclass(frozen=True)
@@ -412,7 +430,7 @@ class SkillStore:
     there (§5.4).
 
     Status and trials are recorded on the version they describe; they never change its content
-    hash, which covers the code alone.
+    hash, which covers the code and its success check (:func:`content_hash`).
     """
 
     def __init__(
@@ -429,7 +447,7 @@ class SkillStore:
         if self.root is not None and self.root.is_dir():
             for path in sorted(self.root.glob("*/v*.json")):
                 skill = _skill_from_json(json.loads(path.read_text(encoding="utf-8")))
-                if content_hash(skill.code) != skill.hash:
+                if not hash_matches(skill):
                     raise ValueError(f"{path}: stored hash does not match its code")
                 self._versions.setdefault(skill.name, []).append(skill)
             for versions in self._versions.values():
@@ -475,10 +493,10 @@ class SkillStore:
         if problems:
             raise LintError("; ".join(problems))
         _parse(name, code)
-        digest = content_hash(code)
+        digest = content_hash(code, success)
         with self._lock:
             versions = self._versions.setdefault(name, [])
-            if versions and versions[-1].hash == digest and versions[-1].check == success:
+            if versions and versions[-1].code == code and versions[-1].check == success:
                 return versions[-1]
             skill = Skill(
                 name=name,

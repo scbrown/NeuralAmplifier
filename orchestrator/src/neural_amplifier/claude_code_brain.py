@@ -235,6 +235,69 @@ def _why_it_failed(done: subprocess.CompletedProcess[str]) -> str:
     return " | ".join(parts) if parts else "both stdout and stderr were EMPTY"
 
 
+def claude_argv(system: str, model: str | None = None) -> list[str]:
+    """The isolated ``claude -p`` command line every call on this lane uses."""
+    argv = [
+        "claude",
+        "-p",
+        "--output-format",
+        "json",
+        # Keep authentication and managed policy, without host instructions,
+        # memory, hooks, skills, plugins or MCP entering the game decision.
+        "--safe-mode",
+        "--setting-sources",
+        "",
+        "--tools",
+        "",
+        "--strict-mcp-config",
+        "--mcp-config",
+        '{"mcpServers":{}}',
+        "--disable-slash-commands",
+        "--no-session-persistence",
+        "--system-prompt",
+        system,
+    ]
+    if model:
+        argv += ["--model", model]
+    return argv
+
+
+def claude_print(
+    system: str, prompt: str, model: str | None = None, timeout: int = TIMEOUT_SECONDS
+) -> tuple[str, float]:
+    """One free-text ``claude -p`` call on the same isolated command line: (reply, billed USD).
+
+    For callers that want prose or their own JSON rather than :class:`Orders` (the practice
+    author). A failed call raises :class:`BrainError` carrying ``cost_usd`` when it was billed.
+    """
+    try:
+        with tempfile.TemporaryDirectory(prefix="na-claude-") as cwd:
+            done = subprocess.run(
+                claude_argv(system, model),
+                input=prompt,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                cwd=cwd,
+            )
+    except subprocess.TimeoutExpired as exc:
+        raise BrainError(f"claude -p timed out after {timeout}s") from exc
+    except OSError as exc:
+        raise BrainError(f"could not run claude: {exc}") from exc
+    if done.returncode != 0:
+        raise BrainError(f"claude -p exited {done.returncode}: {_why_it_failed(done)}")
+    try:
+        envelope = json.loads(done.stdout)
+    except ValueError as exc:
+        raise BrainError(f"claude -p did not return JSON: {done.stdout[:200]}") from exc
+    cost = _envelope_cost(envelope)
+    if envelope.get("is_error"):
+        failed = BrainError(f"claude -p reported an error: {envelope.get('result')!r:.200}")
+        failed.cost_usd = cost  # type: ignore[attr-defined]
+        raise failed
+    return str(envelope.get("result") or ""), cost
+
+
 class ClaudeCodeBrain:
     """Runs one decision through ``claude -p``, in a fresh process each time."""
 
@@ -278,28 +341,7 @@ class ClaudeCodeBrain:
 
     def decide(self, world_view: WorldView) -> Orders:
         self.calls.append(world_view)
-        argv = [
-            "claude",
-            "-p",
-            "--output-format",
-            "json",
-            # Keep authentication and managed policy, without host instructions,
-            # memory, hooks, skills, plugins or MCP entering the game decision.
-            "--safe-mode",
-            "--setting-sources",
-            "",
-            "--tools",
-            "",
-            "--strict-mcp-config",
-            "--mcp-config",
-            '{"mcpServers":{}}',
-            "--disable-slash-commands",
-            "--no-session-persistence",
-            "--system-prompt",
-            self._system(),
-        ]
-        if self.model:
-            argv += ["--model", self.model]
+        argv = claude_argv(self._system(), self.model)
 
         payload = world_view.model_dump_json()
         attempts = transient_attempts()
