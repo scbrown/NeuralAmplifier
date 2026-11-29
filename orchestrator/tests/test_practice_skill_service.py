@@ -160,6 +160,7 @@ def test_shell_stats_emits_vocabulary_values_without_rederiving(tmp_path):
             env={
                 **os.environ,
                 "NA_PRACTICE_ENDPOINT": f"http://127.0.0.1:{server.server_port}",
+                "NA_PRACTICE_SKILL": "candidate.json",
             },
             capture_output=True,
             text=True,
@@ -177,3 +178,85 @@ def test_shell_stats_emits_vocabulary_values_without_rederiving(tmp_path):
             "base_count": 3,
         }
     ]
+
+
+SAMPLER = Path(__file__).resolve().parents[2] / "scripts" / "fixture-stats.py"
+
+
+def _sample(result: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    base = {k: v for k, v in os.environ.items() if not k.startswith("NA_")}
+    return subprocess.run(
+        [sys.executable, str(SAMPLER), str(result)],
+        env={**base, **env},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def test_sampler_outside_practice_prints_the_diagnostic_line_and_fetches_nothing(tmp_path):
+    result = tmp_path / "na-command-result"
+    result.write_text(json.dumps({"turn": 7, "detail": "pod=2 wp=1 spent=3 mode=A"}))
+    # An endpoint nobody listens on: a fetch would fail the run, so success proves no fetch.
+    done = _sample(result, {"NA_PRACTICE_ENDPOINT": "http://127.0.0.1:9"})
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("    turn=7")
+    assert "pod=2" in done.stdout and "wp=1" in done.stdout
+    assert parse_arms("=== ARM plain\n" + done.stdout)["plain"] == [{}]
+
+
+@pytest.fixture
+def seated_practice_server(candidate, monkeypatch):
+    """A real seated practice service on a local port, as the arm's orchestrator would be."""
+    import socket
+
+    import uvicorn
+
+    path, _ = candidate
+    monkeypatch.setenv("NA_PRACTICE_SKILL", str(path))
+    brain = SeatRouter({3: Seat(3, "player", "scripted"), 4: Seat(4, "other", "scripted")})
+    app = create_app(brain=brain)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(200):
+        if server.started:
+            break
+        threading.Event().wait(0.05)
+    assert server.started
+    client = TestClient(app)
+    for fid in (3, 4):
+        assert client.post("/decide", json=view(faction=fid)).status_code == 200
+    try:
+        yield app, f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_seated_sampler_authenticates_from_the_seat_token_file(seated_practice_server, tmp_path):
+    app, endpoint = seated_practice_server
+    run_dir = tmp_path / "run"
+    app.state.seat_tokens.write(run_dir)
+    result = tmp_path / "na-command-result"
+    result.write_text(json.dumps({"turn": 42, "faction_id": 3, "detail": "pod=1"}))
+    env = {
+        "NA_PRACTICE_SKILL": "candidate.json",
+        "NA_PRACTICE_ENDPOINT": endpoint,
+        "NA_PRACTICE_FACTION": "3",
+    }
+    # No token: the seated service refuses the sample, and the arm stops rather than guess.
+    refused = _sample(result, env)
+    assert refused.returncode != 0 and "401" in refused.stderr
+    done = _sample(result, {**env, "NA_RUN_DIR": str(run_dir)})
+    assert done.returncode == 0, done.stderr
+    assert parse_arms("=== ARM seat\n" + done.stdout)["seat"] == [
+        {"energy_reserves": 81, "energy_income": 7, "base_count": 3}
+    ]
+    # The token decides the seat: asking for another faction with seat 3's token is refused.
+    token3 = (run_dir / "seat-3" / "token").read_text(encoding="utf-8")
+    other = _sample(result, {**env, "NA_PRACTICE_FACTION": "4", "NA_SEAT_TOKEN": token3})
+    assert other.returncode != 0 and "403" in other.stderr

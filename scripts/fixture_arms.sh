@@ -64,6 +64,8 @@ for arm in "$@"; do
       [ -f "$G/na-command-result" ] && break
       sleep "${FIXTURE_COMMAND_WAIT_DELAY:-1}"
     done
+    # The move diagnostic line; in a practice arm (NA_PRACTICE_SKILL) it also carries the
+    # orchestrator's exact world-view metrics, and a failed sample stops the arm.
     if [ -f "$G/na-command-result" ]; then
       python3 "$NA/scripts/fixture-stats.py" "$G/na-command-result" || exit 1
     fi

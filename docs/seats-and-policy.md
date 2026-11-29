@@ -484,6 +484,10 @@ unchanged. `play-thinker.sh headless` starts and stops an owned practice orchest
 8000, with the inherited candidate environment; an occupied port refuses the run.
 
 `fixture_arms.sh` samples `/practice/metrics` for the command result's exact turn and faction.
+The route exists only in a practice run: without `NA_PRACTICE_SKILL` the sampler prints the move
+diagnostic line and fetches nothing, and the service keeps no per-faction metrics. In seat mode
+the sample carries that seat's token as `X-NA-Seat`, from `NA_SEAT_TOKEN` or else
+`$NA_RUN_DIR/seat-<faction>/token`; no token is a 401, and another seat's faction is a 403.
 The endpoint copies faction-scope vocabulary values from incoming world views; it neither
 recomputes them nor substitutes an older turn. Set `NA_PRACTICE_FACTION=<id>` when more than
 one faction reports that turn (or the command result lacks the intended faction id).
