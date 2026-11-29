@@ -9,7 +9,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$TMP/repo/scripts" "$TMP/repo/evals/fixtures" "$TMP/play" "$TMP/bin"
-cp "$REPO/scripts/fixture_arms.sh" "$REPO/scripts/fixture-runtime.py" "$REPO/scripts/fixture-stats.py" "$TMP/repo/scripts/"
+cp "$REPO/scripts/fixture_arms.sh" "$REPO/scripts/fixture-runtime.py" "$REPO/scripts/fixture-stats.py" "$REPO/scripts/practice-decisions.py" "$TMP/repo/scripts/"
 printf '{"turn":42}' > "$TMP/repo/evals/fixtures/sample.json"
 cat > "$TMP/bin/wineserver" <<'EOF'
 #!/usr/bin/env bash
@@ -31,7 +31,9 @@ answers = 0
 while True:
     command = play / 'na-command'
     if command.exists():
-        name = command.read_text().split(' ', 1)[0]
+        raw = command.read_text()
+        name = raw.split(' ', 1)[0]
+        with open(os.environ['FIXTURE_EVENTS'], 'a') as stream: stream.write(raw + '\n')
         command.unlink()
         answers += 1
         if (play / 'driver-started').exists(): turn += 1
@@ -41,6 +43,10 @@ while True:
         result = {'command': name, 'ok': True, 'turn': 0 if loading else turn,
                   'halted': 1 if loading else 0,
                   'detail': ('halted=1 turn=0' if loading else f'halted=0 turn={turn}') + ' pod=1'}
+        if name == 'faction-metrics': result['detail'] = 'faction=1 energy_reserves=42'
+        if name == 'reseed':
+            result['ok'] = not os.environ.get('RESEED_REFUSE')
+            result['detail'] = 'unknown command' if not result['ok'] else 'reseed=' + raw.split()[1]
         temp = play / 'result.tmp'
         temp.write_text(json.dumps(result))
         temp.replace(play / 'na-command-result')
@@ -51,6 +57,8 @@ cat > "$TMP/repo/scripts/drive-unattended.py" <<'PY'
 import os, signal, sys, time
 from pathlib import Path
 Path(sys.argv[1], 'driver-started').touch()
+Path(sys.argv[1], 'na-practice-decisions.jsonl').write_text('')
+with open(os.environ['FIXTURE_EVENTS'], 'a') as stream: stream.write('driver-start\n')
 def stop(*_):
     with open(os.environ['FIXTURE_EVENTS'], 'a') as stream: stream.write('driver-term\n')
     sys.exit(0)
@@ -72,6 +80,28 @@ grep -q '^game-term$' "$events"
 grep -q '^driver-term$' "$events"
 grep -q ' -k$' "$events"
 grep -q ' -w$' "$events"
+# Practice reseeds after the baseline and before setup or driver; plain arms do neither.
+! grep -q '^reseed' "$events"
+! grep -q 'reseed=' "$TMP/output"
+rm -f "$TMP/play/driver-started"
+: > "$events"
+NA_PRACTICE_SKILL=candidate NA_PRACTICE_FACTION=1 NA_FIXTURE_RNG_SEED=1 \
+  run_fixture 'practice:setup-test' > "$TMP/practice"
+grep -q '^    reseed=1$' "$TMP/practice"
+python3 - "$events" <<'PYTEST'
+import sys
+from pathlib import Path
+lines = Path(sys.argv[1]).read_text().splitlines()
+assert lines.index('faction-metrics 1') < lines.index('reseed 1') < lines.index('setup-test') < lines.index('driver-start')
+PYTEST
+rm -f "$TMP/play/driver-started"
+: > "$events"
+if NA_PRACTICE_SKILL=candidate NA_PRACTICE_FACTION=1 RESEED_REFUSE=1 \
+    run_fixture 'refused:' > "$TMP/reseed-refused" 2>&1; then
+  echo 'refused reseed was accepted' >&2; exit 1
+fi
+grep -q 'arm reseed refused: unknown command' "$TMP/reseed-refused"
+! grep -q '^driver-start$' "$events"
 # A game in the SAME prefix is refused, while a foreign prefix survives cleanup.
 WINEPREFIX="$TMP/../lad1/wine" bash -c 'exec -a terranx.exe sleep 30' & foreign_game=$!
 sleep .05

@@ -498,6 +498,15 @@ virtual-environment paths before launching the system-Python harness. Cleanup st
 Wine server and process groups; an already-running game in the play directory or Wine prefix
 refuses startup.
 
+Practice arms reseed the game's RNGs immediately after the baseline sample, before setup or
+starting the driver: two controls from the same save differed by up to 50 energy in six turns.
+The decimal uint32 seed comes from fixture JSON `rng_seed`, then `NA_FIXTURE_RNG_SEED`, then
+`1`; invalid values refuse before launch. This requires Thinker `reseed` support and an exact
+successful acknowledgement; rejection or an older build fails the arm. The harness prints
+`reseed=<n>` and the runner records `TrialReport.rng_seed`; a missing or malformed line is a
+host error. Non-practice arms do not reseed. This resets RNG state but does not cover
+wall-clock-driven events.
+
 Game-host practice sets `NA_PRACTICE_SKILL` to the exported candidate JSON. The service
 validates its content hash at startup and pins that single version for every participating
 seat, allowing candidates and preserving surface/knob applicability. Missing, unreadable,

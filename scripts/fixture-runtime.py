@@ -18,6 +18,34 @@ def start_turn(path: Path) -> int:
     return int(match.group(1))
 
 
+def rng_seed(path: Path) -> int:
+    """Resolve the practice RNG seed; an explicit invalid value never falls back."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    value = data["rng_seed"] if "rng_seed" in data else os.environ.get("NA_FIXTURE_RNG_SEED", "1")
+    if type(value) not in (int, str) or re.fullmatch(r"[0-9]+", str(value)) is None:
+        raise ValueError("rng_seed must be a decimal uint32")
+    number = int(value)
+    if not 0 <= number <= 4294967295:
+        raise ValueError("rng_seed must be a decimal uint32")
+    return number
+
+
+def reseeded(path: Path, seed: str) -> bool:
+    """Require an affirmative acknowledgement of exactly the requested reseed."""
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            result.get("command") == "reseed"
+            and result.get("ok") is True
+            and result.get("detail") == f"reseed={seed}"
+        ):
+            return True
+        print(result.get("detail") or "invalid reseed acknowledgement")
+    except (OSError, ValueError, AttributeError) as exc:
+        print(str(exc))
+    return False
+
+
 def loaded(result_path: Path, start: int) -> bool:
     """Whether a ``game-state`` result shows the fixture itself, loaded and running.
 
@@ -67,6 +95,10 @@ def live_game(prefix: str) -> bool:
 if __name__ == "__main__":
     if sys.argv[1] == "start-turn":
         print(start_turn(Path(sys.argv[2])))
+    elif sys.argv[1] == "rng-seed":
+        print(rng_seed(Path(sys.argv[2])))
+    elif sys.argv[1] == "reseeded":
+        sys.exit(0 if reseeded(Path(sys.argv[2]), sys.argv[3]) else 1)
     elif sys.argv[1] == "result-turn":
         print(json.loads(Path(sys.argv[2]).read_text())["turn"])
     elif sys.argv[1] == "loaded":
