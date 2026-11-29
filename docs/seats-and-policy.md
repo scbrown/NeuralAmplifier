@@ -470,7 +470,10 @@ without one. `orchestrator/src/neural_amplifier/practice.py` is the loop of §5.
 and a `TrialRunner` protocol, every seed trialled each round, script errors, refusals
 (validation, guard, order gate), order outcomes and the check verdict fed back as structured
 data, at most four rounds, then promote or shelve (every candidate it minted retired, reason
-recorded). Its `OfflineTrialRunner` trials over the captured world views with no game — a seed
+recorded). If every trial in a round fails with a `host` script error, the loop stops
+immediately with outcome `host_error` and the first host detail as its reason. It keeps that
+round's saved candidate and trial evidence, without another author call or any retirements.
+Mixed host and skill failures still feed back into the next round. Its `OfflineTrialRunner` trials over the captured world views with no game — a seed
 is a fixture crossed with a variant label — and judges the check on the board after the
 engine-stated immediate effects of the accepted actions; the horizon itself needs a game, which
 is the game-host runner's job.
@@ -478,8 +481,14 @@ is the game-host runner's job.
 With `relative: true`, the check judges the last minus first metric value against its target.
 Relative checks begin at zero change. The game-host runner caches two passthrough controls per
 fixture/arm seed for the loop. A pass must both meet the target and strictly beat both controls
-in the check's direction at the same sample index (using deltas for relative checks). Ties fail
-at the `control` gate; feedback includes both control values, their spread, the stronger control value (maximum for `at_least`, minimum for `at_most`), and signed improvement margin. `controls=1` is available for tests. All controls and the candidate must sample identical turns.
+in the check's direction at the same sample index (using deltas for relative checks). The
+margin over the stronger control must strictly exceed the spread between the controls;
+with zero spread, it must be positive. A margin at or below the spread fails at the `control`
+gate; feedback includes both control values, their spread, the stronger control value (maximum
+for `at_least`, minimum for `at_most`), and signed improvement margin.
+A candidate that answered no decision fails at `no_effect` regardless of its margin: a change
+it did not cause is not its effect. Its check and control measurements remain in the report.
+Passthrough controls must still answer zero decisions. `controls=1` is available for tests. All controls and the candidate must sample identical turns.
 The offline runner still judges immediate engine-stated effects without a control arm.
 
 Fixture arms poll readiness with auto-turn disabled (ready means `game-state` reports the fixture's own start turn and the game not halted: the command channel already answers at the menu and on the autoload's placeholder world, whose faction-metrics are not the fixture's), sample the fixture's start turn before

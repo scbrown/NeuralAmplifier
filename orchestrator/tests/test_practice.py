@@ -399,3 +399,26 @@ def test_a_legacy_code_only_hash_still_matches_but_tampered_code_does_not() -> N
     assert hash_matches(legacy)
     assert hash_matches(replace(legacy, hash=content_hash(EXPAND, legacy.check)))
     assert not hash_matches(replace(legacy, code=EXPAND + "# tampered\n"))
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_host_only_round_stops_without_reauthoring_or_retiring(mixed):
+    class HostRunner:
+        def run(self, skill, seed):
+            failure = "steps" if mixed and seed == SEEDS[1] else "host"
+            return TrialReport(
+                seed, "fail", script_error={"failure": failure, "detail": seed.source}
+            )
+
+    store = SkillStore()
+    author = ScriptedAuthor([Draft(EXPAND, CHECK)])
+    result = loop(GOAL, author, HostRunner(), SEEDS, store=store, max_rounds=2)
+    if mixed:
+        assert result.outcome == "shelved" and len(author.seen) == 2
+    else:
+        assert result.outcome == "host_error" and len(author.seen) == 1
+        assert result.reason == SEEDS[0].source
+        assert len(result.rounds) == 1
+        assert result.skill.status == "candidate"
+        assert len(store.history(GOAL.name)) == 1
+        assert len(result.skill.trials) == len(SEEDS)
