@@ -29,6 +29,7 @@ from neural_amplifier.ledger import (
     LEDGER_SHAPES_SHA256,
     CampaignLedger,
     LedgerBook,
+    Selection,
     fake_ledger_backend,
     ledger_shapes_bytes,
     qp_ledger_backend,
@@ -134,6 +135,44 @@ def test_a_missed_review_is_recorded(open_backend) -> None:
         "discontinuity",
         "base_lost",
     )
+
+
+def test_a_review_records_its_skill_selections_in_one_knot(open_backend) -> None:
+    backend = open_backend("st-crew")
+    ledger = CampaignLedger(backend, "st-crew")
+    picks = [
+        Selection("plan", "plan:turn11", "defend_north", "hold.north"),
+        Selection("directive", "d-2", "expand_south"),
+    ]
+    ledger.record_review(
+        "review-g-s3-t11", 11, "cadence", "acted", plans=["plan:turn11"], selections=picks
+    )
+    assert backend.head() == 1
+    (review,) = ledger.reviews()
+    assert review.selections == tuple(picks)
+    assert review.summary()["selections"][0] == {
+        "via": "plan",
+        "ref": "plan:turn11",
+        "skill": "defend_north",
+        "commitment": "hold.north",
+    }
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        Selection("policy", "policy:x@turn1", "defend_north"),  # a policy write selects no skill
+        Selection("plan", "plan:turn1", "Defend North"),
+        Selection("plan", "plan:turn1", "defend_north", "Not A Key"),
+        Selection("plan", "", "defend_north"),
+    ],
+)
+def test_a_bad_selection_is_refused_at_write(open_backend, bad: Selection) -> None:
+    backend = open_backend("st-crew")
+    ledger = CampaignLedger(backend, "st-crew")
+    with pytest.raises(SkillWriteRefused):
+        ledger.record_review("review-s3-1", 10, "cadence", "acted", selections=[bad])
+    assert backend.head() == 0
 
 
 def test_seat_a_cannot_read_seat_bs_ledger(open_backend) -> None:

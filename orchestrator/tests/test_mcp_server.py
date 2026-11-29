@@ -187,6 +187,9 @@ def test_the_surface_is_answering_plus_acting_and_nothing_that_reads_the_board()
         # omniscient and is exactly the second source of board state this test forbids.
         "set_policy",
         "policy_knobs",
+        # The strategist's review (aegis-8fye.8): this seat's own campaign ledger, never the
+        # board — the open review, its open commitments and its last reviews.
+        "review_context",
     }
 
 
@@ -452,3 +455,33 @@ def test_a_deferral_sweep_is_reachable_and_says_how_to_resolve_one() -> None:
     text = described["deferred_decisions"].description or ""
     assert "issue_order" in text, "must name the verb that resolves a deferral"
     assert "expires" in text.lower(), "must say what happens if the sweep never comes"
+
+
+def test_a_strategist_reaches_its_review_and_cites_a_commitment_over_mcp() -> None:
+    """A crew seat holds only this MCP server, so the review and the carry must be tools."""
+    import json as _json
+    from urllib import request
+
+    sent: list[request.Request] = []
+
+    class Capturing(OrchestratorClient):
+        def _send(self, req: request.Request) -> dict[str, Any]:
+            sent.append(req)
+            return {}
+
+    server = build_server(Capturing("http://fake", seat_token="tok-3"))
+    call(server, "review_context")
+    selection = {"skill": "defend_north", "commitment": "hold.north"}
+    call(server, "submit_turn_plan", turn=11, entries=[], skill_selection=selection)
+    call(
+        server,
+        "set_policy",
+        knob="focus.growth",
+        value=1,
+        reason="grow",
+        commitment={"key": "hold.north", "text": "hold", "from_turn": 1, "until_turn": 9},
+    )
+    assert sent[0].get_method() == "GET" and sent[0].full_url.endswith("/agent/review")
+    assert _json.loads(sent[1].data or b"{}")["skill_selection"] == selection
+    assert _json.loads(sent[2].data or b"{}")["commitment"]["key"] == "hold.north"
+    assert all(r.get_header("X-na-seat") == "tok-3" for r in sent)

@@ -161,6 +161,7 @@ Answering — the three moments of a decision, plus a plan that outlives the tur
 | `submit_turn_plan(turn, entries)` | Bulk-turn mode: install a table of answers for exactly one turn. Covered decisions are answered in milliseconds at tier `plan`; you are woken only for what the table does not cover |
 | `turn_plan_status()` | What your table answered and what it missed (raw HTTP: `GET /agent/plan`) |
 | `deferred_decisions(full?)` | The decisions you parked with `defer` and have not swept yet (raw HTTP: `GET /agent/pending`) |
+| `review_context()` | A strategist seat's review: the open review, the seat's open commitments and its last five reviews, from its own campaign ledger (raw HTTP: `GET /agent/review`; see §6.1) |
 
 **No tool takes a `faction_id`** (aegis-8fye.3, slice C). Under a `[seats]` table the
 orchestrator mints one token per seat at start and writes it to `<run>/seat-<n>/token` (mode
@@ -290,6 +291,56 @@ A seat with a `strategist` is also rung for a review every `NA_REVIEW_EVERY` tur
 10), and early when `base_count` falls or `factions_at_war` rises. A review that sees no
 directive, plan or policy write before the next one is due is recorded as `review_missed` on the
 seat's own log; the standing policy holds (seats-and-policy.md §6).
+
+### 6.1 Attaching an st crew member as a strategist seat
+
+The seat table, a tested example, is `docs/examples/st-crew-strategist.toml`: one AI faction
+with `principal = "st-crew"` and `strategist = "agent"`, and a sibling seat with none. Steps,
+with `<run>` the run directory, `<agent>` the crew member's inbox name and `<n>` the seat's
+faction id:
+
+1. **Start the orchestrator** with the seat table, a run directory and the inbox doorbell.
+   The example holds only `[seats]`; copy those tables into the run's `na.toml`, which keeps
+   its `[knowledge]` and `[run]` sections:
+
+   ```bash
+   NA_RUN_DIR=<run> \
+   NA_DOORBELL_CMD='["st", "inbox", "-d", "<agent>", "{message}"]' \
+     uv run --directory orchestrator neural-amplifier serve
+   ```
+
+   `NA_REVIEW_EVERY` changes the cadence (default 10 turns). The doorbell is one per
+   orchestrator, so this rings the one strategist the table seats. The message is the fixed
+   review sentence and the review id, `review-<game>-s<n>-t<turn>`; nothing from the game.
+2. **Write the seat's harness profile**, outside the run directory:
+
+   ```bash
+   uv run --directory orchestrator neural-amplifier seat-profile \
+     --seat <n> --run-dir <run> --out <profile-dir>
+   ```
+
+   It prints the launch line. The session it starts has no file or shell tool and one MCP
+   server, `neural-amplifier mcp`, with the seat's token in that server's environment.
+3. **Launch the crew member's session with that line.** Its whole surface is the tool table
+   above under its own seat's token; nothing else in the run is reachable.
+4. **On each review** (the inbox message), the strategist:
+   - calls `review_context()` for the open review id, its open commitments and recent reviews;
+   - answers before the next review is due with `submit_turn_plan`, `issue_directive` or
+     `set_policy`. Any of them may carry `commitment`, `{"key", "text", "from_turn",
+     "until_turn" or "condition"}`, which opens a commitment in the seat's ledger or
+     supersedes the one under that key. A plan or directive may carry `skill_selection`,
+     `{"skill": "<name>", "commitment": "<key>"}`: the skill it selects and the open
+     commitment it is selected because of.
+5. **Read the carry back.** When the review closes, `review_context()` lists it `acted`, with
+   the plan or directive id and a selection naming the skill and the cited key. The ledger
+   holds the same: the commitment's `from_turn` and the route that opened it, and the review's
+   `na:Selection`.
+
+What is refused, before anything is written: a citation of a key that is not an open
+commitment in this seat's ledger (another seat's key is not in it, so the refusal says nothing
+about whose it is); a skill name the seat's book and the commons lack, when the seat has a book;
+a commitment or selection without a seat token. A review with no answer before the next is
+due is `review_missed`, and the standing policy holds.
 
 ## 7. Is the game still in the state the decision assumed?
 
