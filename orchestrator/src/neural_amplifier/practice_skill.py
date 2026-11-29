@@ -82,12 +82,20 @@ class PracticeBrain(SkillBrain):
         return answer
 
     def observe_validation(self, proposed: Orders, allowed: Orders) -> None:
-        """Called for each attempt, before repairs or fallback can mask a refusal."""
-        if self.answered:
-            kept = {choice.action_id for choice in allowed.choices}
-            self.proposals.extend(
-                (choice.action_id, choice.action_id in kept) for choice in proposed.choices
-            )
+        """Called after each attempt is validated; only the decision's FINAL attempt counts.
+
+        Each repair replaces the previous attempt, so a skill denied on every repair is one
+        refused answer, not one per repair. An attempt the skill did not answer (it returned
+        None and the scripted brain played) clears the proposals, so the decision is recorded
+        as a fallthrough even when an earlier attempt of the skill was refused.
+        """
+        if not self.answered:
+            self.proposals = []
+            return
+        kept = {choice.action_id for choice in allowed.choices}
+        self.proposals = [
+            (choice.action_id, choice.action_id in kept) for choice in proposed.choices
+        ]
 
     def record(self, path: str, view: WorldView) -> None:
         rows = [

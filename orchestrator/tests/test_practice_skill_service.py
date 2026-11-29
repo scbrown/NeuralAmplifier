@@ -326,8 +326,37 @@ def test_guard_refusals_survive_repairs_and_fallback(candidate, monkeypatch, tmp
     response = TestClient(app).post("/decide", json=view())
     assert response.status_code == 200
     rows = [json.loads(line) for line in evidence.read_text().splitlines()]
-    assert rows and all(row["action_id"] == "tech:2" and not row["kept"] for row in rows)
-    assert all(not row["fell_through"] for row in rows)
+    # One decision, however many repairs: the final attempt's refused answer, recorded once.
+    assert rows == [
+        {"surface": "faction.research", "action_id": "tech:2", "kept": False, "fell_through": False}
+    ]
+
+
+def test_a_refused_answer_then_a_fallthrough_is_recorded_as_a_fallthrough(
+    candidate, monkeypatch, tmp_path
+):
+    """First attempt: the skill answers and is refused. Repair: the skill returns None and the
+    scripted brain plays. The decision fell through; the refused attempt must not count."""
+    from neural_amplifier.contract import Choice, Orders, WorldView
+    from neural_amplifier.practice_skill import PracticeBrain, PracticeSkillStore
+
+    path, _ = candidate
+    brain = PracticeBrain(PracticeSkillStore(str(path)), ScriptedBrain(), practice=True)
+    world_view = WorldView.model_validate(view())
+    asked = Orders(choices=[Choice(action_id="tech:2")])
+    brain.answered = True
+    brain.observe_validation(asked, Orders(choices=[]))
+    brain.answered = False
+    brain.observe_validation(Orders(choices=[Choice(action_id="tech:1")]), Orders(choices=[]))
+    evidence = tmp_path / "decisions.jsonl"
+    brain.record(str(evidence), world_view)
+    done = subprocess.run(
+        [sys.executable, str(SAMPLER.with_name("practice-decisions.py")), str(evidence)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == "decisions answered=0 fell_through=1 chosen= outcomes="
 
 
 def test_nonpractice_never_writes_practice_evidence(candidate, monkeypatch, tmp_path):
