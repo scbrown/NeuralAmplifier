@@ -20,6 +20,16 @@ if [ -z "$THINKER_DIR" ]; then
   exit 2
 fi
 
+# Practice must select its faction before starting any game process.
+stats_command=move-stats
+if [ "${NA_PRACTICE_SKILL+x}" ]; then
+  if [[ ! "${NA_PRACTICE_FACTION:-}" =~ ^[0-7]$ ]]; then
+    echo "NA_PRACTICE_FACTION is required in a practice arm (0..7)" >&2
+    exit 2
+  fi
+  stats_command="faction-metrics $NA_PRACTICE_FACTION"
+fi
+
 owned_groups=()
 owned_prefix=""
 arm_prefix="${NA_FIXTURE_WINEPREFIX:-$SP/lad1/wine}"
@@ -61,7 +71,7 @@ command_result() {
 }
 
 sample() {
-  command_result move-stats || { echo "fixture stats command unanswered" >&2; return 1; }
+  command_result "$stats_command" || { echo "fixture stats command unanswered" >&2; return 1; }
   python3 "$NA/scripts/fixture-stats.py" "$G/na-command-result"
 }
 
@@ -109,10 +119,10 @@ for arm in "$@"; do
     sleep "${FIXTURE_TURN_DELAY:-22}"
     kill -0 "$driver_pid" 2>/dev/null || break
     kill -STOP "$driver_pid"; sleep "${FIXTURE_SIGNAL_DELAY:-1}"
-    command_result move-stats || { echo "fixture stats command unanswered" >&2; exit 1; }
+    stats_line=$(sample)
     current_turn=$(python3 "$NA/scripts/fixture-runtime.py" result-turn "$G/na-command-result")
     if [ "$current_turn" -gt "$previous_turn" ]; then
-      python3 "$NA/scripts/fixture-stats.py" "$G/na-command-result"
+      printf '%s\n' "$stats_line"
       previous_turn="$current_turn"
       advanced=true
     fi

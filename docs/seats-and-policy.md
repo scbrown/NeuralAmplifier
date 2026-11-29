@@ -497,19 +497,18 @@ fallback when the skill does not answer; it makes no model calls. Two kinds of c
 unchanged. `play-thinker.sh headless` starts and stops an owned practice orchestrator on port
 8000, with the inherited candidate environment; an occupied port refuses the run.
 
-`fixture_arms.sh` samples `/practice/metrics` for the command result's exact turn and faction.
-The route exists only in a practice run: without `NA_PRACTICE_SKILL` the sampler prints the move
-diagnostic line and fetches nothing, and the service keeps no per-faction metrics. In seat mode
-the sample carries that seat's token as `X-NA-Seat`, from `NA_SEAT_TOKEN` or else
-`$NA_RUN_DIR/seat-<faction>/token`; no token is a 401, and another seat's faction is a 403.
-The endpoint copies faction-scope vocabulary values from incoming world views; it neither
-recomputes them nor substitutes an older turn. Set `NA_PRACTICE_FACTION=<id>` when more than
-one faction reports that turn (or the command result lacks the intended faction id).
-`NA_PRACTICE_ENDPOINT` overrides the sampler's default `http://127.0.0.1:8000`. Missing or
-ambiguous samples fail the arm. Move diagnostics remain in stdout, but `parse_arms` judges
-only numeric `metrics.VOCABULARY` names: `turn`, `built` and `spent` cannot serve as success
-metrics, and an unreported metric still fails its check. Base-scope measurements are omitted
-because the sampler has no base identity.
+`fixture_arms.sh` samples the read-only Thinker command
+`faction-metrics $NA_PRACTICE_FACTION` in practice arms. Set `NA_PRACTICE_FACTION=<0..7>`;
+a missing or invalid faction refuses the arm before launch, and a failed command result is a
+host error. This requires a Thinker build with `faction-metrics` support. The baseline is
+sampled at the fixture's start turn before any decision or turn advance, using the same
+instrument as every later row. The stats line carries the result's turn and engine-reported
+faction metrics directly, with no HTTP sampling or dependency on prior world views.
+Accumulating totals omitted by the engine remain absent. Outside practice, the existing
+`move-stats` diagnostic line is unchanged. `parse_arms` judges only numeric
+`metrics.VOCABULARY` names: `turn`, `built` and `spent` cannot serve as success metrics, and an
+unreported metric still fails its check. Base-scope measurements are omitted because the
+sampler has no base identity.
 
 ### 5.5 Private during the game, shared after it
 

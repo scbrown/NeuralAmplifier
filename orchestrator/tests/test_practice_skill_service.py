@@ -4,8 +4,6 @@ import json
 import os
 import subprocess
 import sys
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -15,7 +13,7 @@ from neural_amplifier.brain import ScriptedBrain
 from neural_amplifier.config import Seat
 from neural_amplifier.contract import Action, WorldView
 from neural_amplifier.practice_game import parse_arms
-from neural_amplifier.seats import SEAT_HEADER, SeatRouter
+from neural_amplifier.seats import SeatRouter
 from neural_amplifier.service import create_app
 from neural_amplifier.skills import SkillBrain, SkillStore, _skill_to_json
 
@@ -67,15 +65,6 @@ def test_candidate_answers_through_http_after_library_wiring(candidate, monkeypa
         assert isinstance(driver, SkillBrain)
         assert driver.last_skill.hash == skill.hash
         assert driver.last_skill.status == "candidate"
-    if seated:
-        headers = {SEAT_HEADER: app.state.seat_tokens.tokens[3]}
-        assert (
-            client.get("/practice/metrics?turn=42&faction_id=4", headers=headers).status_code == 403
-        )
-        assert client.get("/practice/metrics?turn=42", headers=headers).json()["faction_id"] == 3
-        # Seat mode: an anonymous read is refused, even for a faction that exists.
-        assert client.get("/practice/metrics?turn=42&faction_id=3").status_code == 401
-        assert client.get("/practice/metrics?turn=42").status_code == 401
 
 
 @pytest.mark.parametrize("bad", ["missing", "directory", "json", "hash"])
@@ -108,76 +97,14 @@ def test_unset_preserves_brain_and_exposes_no_metrics(candidate, monkeypatch):
     assert client.get("/practice/metrics?turn=42").status_code == 404
 
 
-def test_practice_metrics_are_exact_and_turn_scoped(candidate, monkeypatch):
+@pytest.mark.parametrize("seated", [False, True])
+def test_practice_has_no_metrics_endpoint(candidate, monkeypatch, seated):
     path, _ = candidate
     monkeypatch.setenv("NA_PRACTICE_SKILL", str(path))
-    client = TestClient(create_app(brain=ScriptedBrain()))
-    body = view()
-    assert client.post("/decide", json=body).status_code == 200
-    snapshot = client.get("/practice/metrics?turn=42&faction_id=3").json()
-    assert snapshot == {"turn": 42, "faction_id": 3, "metrics": body["metrics"]}
-    assert client.get("/practice/metrics?turn=43&faction_id=3").status_code == 409
-    assert client.get("/practice/metrics?turn=42&faction_id=4").status_code == 409
-    client.post("/decide", json=view(faction=4))
-    assert client.get("/practice/metrics?turn=42").status_code == 409
-
-
-def test_shell_stats_emits_vocabulary_values_without_rederiving(tmp_path):
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            assert self.path == "/practice/metrics?turn=42&faction_id=3"
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(
-                json.dumps(
-                    {
-                        "turn": 42,
-                        "faction_id": 3,
-                        "metrics": {
-                            "energy_reserves": 81,
-                            "energy_income": -2,
-                            "labs_output": 17,
-                            "base_count": 3,
-                        },
-                    }
-                ).encode()
-            )
-
-        def log_message(self, *args):
-            pass
-
-    server = HTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    result = tmp_path / "na-command-result"
-    result.write_text(
-        json.dumps({"turn": 42, "faction_id": 3, "detail": "pod=1 energy_reserves=999"})
-    )
-    script = Path(__file__).resolve().parents[2] / "scripts" / "fixture-stats.py"
-    try:
-        done = subprocess.run(
-            [sys.executable, str(script), str(result)],
-            env={
-                **os.environ,
-                "NA_PRACTICE_ENDPOINT": f"http://127.0.0.1:{server.server_port}",
-                "NA_PRACTICE_SKILL": "candidate.json",
-            },
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join()
-    assert parse_arms("=== ARM test\n" + done.stdout)["test"] == [
-        {
-            "energy_reserves": 81,
-            "energy_income": -2,
-            "labs_output": 17,
-            "base_count": 3,
-        }
-    ]
+    brain = SeatRouter({3: Seat(3, "player", "scripted")}) if seated else ScriptedBrain()
+    client = TestClient(create_app(brain=brain))
+    assert client.post("/decide", json=view()).status_code == 200
+    assert client.get("/practice/metrics?turn=42&faction_id=3").status_code == 404
 
 
 SAMPLER = Path(__file__).resolve().parents[2] / "scripts" / "fixture-stats.py"
@@ -205,61 +132,87 @@ def test_sampler_outside_practice_prints_the_diagnostic_line_and_fetches_nothing
     assert parse_arms("=== ARM plain\n" + done.stdout)["plain"] == [{}]
 
 
-@pytest.fixture
-def seated_practice_server(candidate, monkeypatch):
-    """A real seated practice service on a local port, as the arm's orchestrator would be."""
-    import socket
-
-    import uvicorn
-
-    path, _ = candidate
-    monkeypatch.setenv("NA_PRACTICE_SKILL", str(path))
-    brain = SeatRouter({3: Seat(3, "player", "scripted"), 4: Seat(4, "other", "scripted")})
-    app = create_app(brain=brain)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    for _ in range(200):
-        if server.started:
-            break
-        threading.Event().wait(0.05)
-    assert server.started
-    client = TestClient(app)
-    for fid in (3, 4):
-        assert client.post("/decide", json=view(faction=fid)).status_code == 200
-    try:
-        yield app, f"http://127.0.0.1:{port}"
-    finally:
-        server.should_exit = True
-        thread.join(timeout=10)
-
-
-def test_seated_sampler_authenticates_from_the_seat_token_file(seated_practice_server, tmp_path):
-    app, endpoint = seated_practice_server
-    run_dir = tmp_path / "run"
-    app.state.seat_tokens.write(run_dir)
+def test_shell_stats_emits_recorded_faction_metrics_without_rederiving(tmp_path):
     result = tmp_path / "na-command-result"
-    result.write_text(json.dumps({"turn": 42, "faction_id": 3, "detail": "pod=1"}))
-    env = {
-        "NA_PRACTICE_SKILL": "candidate.json",
-        "NA_PRACTICE_ENDPOINT": endpoint,
-        "NA_PRACTICE_FACTION": "3",
-    }
-    # No token: the seated service refuses the sample, and the arm stops rather than guess.
-    refused = _sample(result, env)
-    assert refused.returncode != 0 and "401" in refused.stderr
-    done = _sample(result, {**env, "NA_RUN_DIR": str(run_dir)})
+    result.write_text(
+        json.dumps(
+            {
+                "ok": True,
+                "turn": 42,
+                "halted": False,
+                "detail": "faction=3 energy_reserves=81 energy_income=-2 labs_output=17 base_count=3 "
+                "pop_total=7 military_units=4 drone_total=1 factions_at_war=0 "
+                "units_in_foreign_territory=0",
+            }
+        )
+    )
+    done = _sample(result, {"NA_PRACTICE_SKILL": "candidate.json", "NA_PRACTICE_FACTION": "3"})
     assert done.returncode == 0, done.stderr
-    assert parse_arms("=== ARM seat\n" + done.stdout)["seat"] == [
-        {"energy_reserves": 81, "energy_income": 7, "base_count": 3}
+    assert "turn=42" in done.stdout and "faction=" not in done.stdout
+    assert parse_arms("=== ARM test\n" + done.stdout)["test"] == [
+        {
+            "energy_reserves": 81,
+            "energy_income": -2,
+            "labs_output": 17,
+            "base_count": 3,
+            "pop_total": 7,
+            "military_units": 4,
+            "drone_total": 1,
+            "factions_at_war": 0,
+            "units_in_foreign_territory": 0,
+        }
     ]
-    # The token decides the seat: asking for another faction with seat 3's token is refused.
-    token3 = (run_dir / "seat-3" / "token").read_text(encoding="utf-8")
-    other = _sample(result, {**env, "NA_PRACTICE_FACTION": "4", "NA_SEAT_TOKEN": token3})
-    assert other.returncode != 0 and "403" in other.stderr
+
+
+def test_sampler_keeps_accumulating_totals_absent(tmp_path):
+    result = tmp_path / "na-command-result"
+    result.write_text(
+        json.dumps(
+            {
+                "ok": True,
+                "turn": 42,
+                "detail": "faction=3 energy_reserves=81 base_count=3",
+            }
+        )
+    )
+    done = _sample(result, {"NA_PRACTICE_SKILL": "candidate.json", "NA_PRACTICE_FACTION": "3"})
+    assert done.returncode == 0, done.stderr
+    assert "energy_income" not in done.stdout and "labs_output" not in done.stdout
+
+
+def test_failed_faction_metrics_is_a_host_error(tmp_path):
+    result = tmp_path / "na-command-result"
+    result.write_text(json.dumps({"ok": False, "turn": 42, "detail": "faction is dead"}))
+    done = _sample(result, {"NA_PRACTICE_SKILL": "candidate.json", "NA_PRACTICE_FACTION": "3"})
+    assert done.returncode != 0
+    assert "host error: faction is dead" in done.stderr
+    assert not done.stdout
+
+
+def test_sampler_refuses_another_faction(tmp_path):
+    result = tmp_path / "na-command-result"
+    result.write_text(json.dumps({"ok": True, "turn": 42, "detail": "faction=4 base_count=3"}))
+    done = _sample(result, {"NA_PRACTICE_SKILL": "candidate.json", "NA_PRACTICE_FACTION": "3"})
+    assert done.returncode != 0 and "another faction" in done.stderr
+
+
+@pytest.mark.parametrize("faction", [None, "", "8", "no", "-1"])
+def test_practice_arm_refuses_missing_or_invalid_faction_before_launch(tmp_path, faction):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("NA_PRACTICE_")}
+    env.update(THINKER_DIR=str(tmp_path), NA_PRACTICE_SKILL="candidate.json")
+    if faction is not None:
+        env["NA_PRACTICE_FACTION"] = faction
+    done = subprocess.run(
+        ["bash", str(SAMPLER.with_name("fixture_arms.sh")), "absent", str(tmp_path), "1", "test:"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert done.returncode == 2
+    assert "NA_PRACTICE_FACTION is required" in done.stderr
+    assert not done.stdout
+    assert not (tmp_path / "na-command").exists()
 
 
 def _candidate_file(tmp_path: Path, name: str, code: str) -> Path:

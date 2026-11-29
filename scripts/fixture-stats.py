@@ -1,27 +1,13 @@
 #!/usr/bin/env python3
-"""Print one fixture-arm stats line for the turn in ``na-command-result``.
+"""Print engine faction metrics in practice, or the ordinary move diagnostic line.
 
-Outside practice (``NA_PRACTICE_SKILL`` unset) this is the move diagnostic line fixture arms
-have always printed, and nothing is fetched. In a practice arm it adds the exact world-view
-metrics the arm's own orchestrator saw for that faction and turn (``/practice/metrics``), so
-the line carries ``metrics.VOCABULARY`` names that a success check can judge, with no value
-re-derived here.
-
-Seat mode: the request carries that seat's token as ``X-NA-Seat``, taken from
-``NA_SEAT_TOKEN`` or else read from ``$NA_RUN_DIR/seat-<faction>/token`` (the 0600 file the
-service writes at start). The token never goes on a command line.
+Practice reads the read-only ``faction-metrics`` command result directly, including at load
+before any decision. Values omitted by the engine stay absent; nothing is re-derived here.
 """
 
 import json
 import os
 import sys
-import urllib.parse
-import urllib.request
-from pathlib import Path
-
-#: The service's seat header (``neural_amplifier.seats.SEAT_HEADER``); this script runs under
-#: the system Python, outside the orchestrator's environment, so it does not import it.
-SEAT_HEADER = "X-NA-Seat"
 
 
 def diagnostics(result: dict) -> dict[str, str]:
@@ -42,41 +28,22 @@ def diagnostic_line(result: dict) -> str:
     )
 
 
-def seat_token(faction: object) -> str | None:
-    token = os.environ.get("NA_SEAT_TOKEN")
-    if token:
-        return token.strip()
-    run_dir = os.environ.get("NA_RUN_DIR")
-    if run_dir and faction is not None:
-        path = Path(run_dir) / f"seat-{faction}" / "token"
-        if path.is_file():
-            return path.read_text(encoding="utf-8").strip() or None
-    return None
-
-
 def practice_line(result: dict) -> str:
-    query: dict[str, object] = {"turn": result["turn"]}
-    faction = os.environ.get("NA_PRACTICE_FACTION", result.get("faction_id"))
-    if faction is not None:
-        query["faction_id"] = faction
-    endpoint = os.environ.get("NA_PRACTICE_ENDPOINT", "http://127.0.0.1:8000")
-    request = urllib.request.Request(
-        endpoint + "/practice/metrics?" + urllib.parse.urlencode(query)
-    )
-    token = seat_token(faction)
-    if token:
-        request.add_header(SEAT_HEADER, token)
-    with urllib.request.urlopen(request, timeout=5) as response:
-        snapshot = json.load(response)
-    if snapshot["turn"] != result["turn"] or not snapshot["metrics"]:
-        raise ValueError("no world-view metrics for this fixture turn")
-    # Engine metric values take precedence over diagnostic fields with the same name.
-    values = {**diagnostics(result), **snapshot["metrics"]}
+    faction = os.environ.get("NA_PRACTICE_FACTION")
+    if not faction:
+        raise ValueError("NA_PRACTICE_FACTION is required in a practice arm")
+    if result.get("ok") is not True:
+        raise ValueError(f"faction-metrics host error: {result.get('detail', 'no detail')}")
+    values = diagnostics(result)
+    if values.pop("faction", None) != faction:
+        raise ValueError("faction-metrics result belongs to another faction")
+    if not values:
+        raise ValueError("faction-metrics result has no metrics")
     return (
         "    turn="
         + str(result["turn"])
         + " "
-        + " ".join(f"{key}={value}" for key, value in sorted(values.items()))
+        + " ".join(f"{key}={value}" for key, value in values.items())
     )
 
 
