@@ -115,6 +115,24 @@ def parse_decisions(stdout: str, label: str) -> tuple[tuple[OrderOutcome, ...], 
     ), fell_through
 
 
+def parse_rng_seed(stdout: str, label: str) -> int:
+    """Read exactly one acknowledged uint32 reseed for this practice arm."""
+    current = None
+    seeds = []
+    for line in stdout.splitlines():
+        arm = _ARM.match(line)
+        if arm:
+            current = arm.group(1)
+        elif current == label and line.strip().startswith("reseed="):
+            seeds.append(line.strip())
+    if len(seeds) != 1:
+        raise ValueError("practice arm requires exactly one reseed line")
+    match = re.fullmatch(r"reseed=([0-9]+)", seeds[0])
+    if match is None or int(match[1]) > 4294967295:
+        raise ValueError("malformed practice reseed line")
+    return int(match[1])
+
+
 class GameHostTrialRunner:
     """Runs one arm of ``fixture_arms.sh`` per trial and judges the skill's check on its stats."""
 
@@ -157,6 +175,7 @@ class GameHostTrialRunner:
         )
         self.controls: dict[Seed, list[tuple[list[dict[str, float]], dict[str, str] | None]]] = {}
         self.evidence: dict[Seed, tuple[tuple[OrderOutcome, ...], int]] = {}
+        self.rng_seeds: dict[Seed, int] = {}
         self.timeout = timeout
         self.run_process: Run = run or _run
 
@@ -217,6 +236,7 @@ class GameHostTrialRunner:
         if detail is None:
             try:
                 self.evidence[seed] = parse_decisions(stdout, seed.label)
+                self.rng_seeds[seed] = parse_rng_seed(stdout, seed.label)
             except ValueError as exc:
                 detail = str(exc)
         return rows, None if detail is None else {"failure": "host", "detail": detail}
@@ -282,6 +302,7 @@ class GameHostTrialRunner:
             verdict="fail" if not orders else report.verdict,
             refusals=refusals,
             orders=orders,
+            rng_seed=self.rng_seeds[seed],
             fell_through=not orders,
         )
 

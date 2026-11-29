@@ -28,6 +28,7 @@ if [ "${NA_PRACTICE_SKILL+x}" ]; then
     exit 2
   fi
   stats_command="faction-metrics $NA_PRACTICE_FACTION"
+  rng_seed=$(python3 "$NA/scripts/fixture-runtime.py" rng-seed "$NA/evals/fixtures/$FIX.json")
 fi
 
 owned_groups=()
@@ -110,6 +111,14 @@ for arm in "$@"; do
   "$ready" || { echo "game did not become ready" >&2; exit 1; }
   # No auto-turn and no driver yet: capture the fixture before anything can end a turn.
   sample
+  if [ "${NA_PRACTICE_SKILL+x}" ]; then
+    command_result "reseed $rng_seed" || { echo "arm reseed refused: unanswered" >&2; exit 1; }
+    if detail=$(python3 "$NA/scripts/fixture-runtime.py" reseeded "$G/na-command-result" "$rng_seed"); then
+      echo "    reseed=$rng_seed"
+    else
+      echo "arm reseed refused: $detail" >&2; exit 1
+    fi
+  fi
   if [ -n "$setup" ]; then
     command_result "$setup" || { echo "arm setup unanswered" >&2; exit 1; }
     echo "    setup -> $(cat "$G/na-command-result" 2>/dev/null | head -c 120)"

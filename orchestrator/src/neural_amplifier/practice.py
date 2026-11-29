@@ -173,6 +173,7 @@ class TrialReport:
     control_margin: float | None = None
     control_values: tuple[float, ...] = ()
     control_spread: float | None = None
+    rng_seed: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         data = asdict(self)

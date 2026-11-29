@@ -136,6 +136,7 @@ def test_parse_draft_reads_fenced_or_bare_json_and_refuses_prose() -> None:
 ARMS_OUT = """=== ARM paid start_turn=42   setup: none
     turn=42   pod=1         wp=0         spent=0   built=0   enroute=1    mode=a  ut=3 energy_reserves=42 base_count=2
     turn=43   pod=None      wp=2         spent=33  built=1   enroute=0    mode=b  ut=4 energy_reserves=43 base_count=3
+    reseed=1
     decisions answered=1 fell_through=0 chosen=tech:2 outcomes=accepted
 === done
 """
@@ -335,6 +336,7 @@ THREE_TURNS = """=== ARM paid start_turn=42   setup: none
     turn=42 energy_reserves=40
     turn=43 energy_reserves=41
     turn=44 energy_reserves=42
+    reseed=1
     decisions answered=1 fell_through=0 chosen=tech:2 outcomes=accepted
 === done
 """
@@ -519,3 +521,23 @@ def test_candidate_effect_and_margin_over_noise(
             )
             assert detail["margin"] == report.control_margin
             assert detail["control_spread"] == report.control_spread
+
+
+@pytest.mark.parametrize(
+    "line", ["", "    reseed=4294967296\n", "    reseed=-1\n", "    reseed=1\n    reseed=1\n"]
+)
+def test_missing_or_invalid_reseed_is_a_host_error(tmp_path, line):
+    runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True)
+    _, error = runner._rows(
+        Seed("fixture", "paid"), 0, ARMS_OUT.replace("    reseed=1\n", line), ""
+    )
+    assert error["failure"] == "host" and "reseed line" in error["detail"]
+
+
+def test_rng_seed_is_recorded_on_trial(tmp_path):
+    runner = GameHostTrialRunner(
+        tmp_path, turns=2, enabled=True, run=StubProcess(ARMS_OUT.replace("reseed=1", "reseed=42"))
+    )
+    report = runner.run(_skill(CHECK), Seed("fixture", "paid"))
+    assert report.rng_seed == 42
+    assert report.as_dict()["rng_seed"] == 42
