@@ -5,7 +5,7 @@
 #
 # The whole point of a fixture: every arm starts byte-identical, so a difference between arms is
 # the CONFIGURATION and not the map. Before this, two runs were never the same experiment.
-set -u
+set -euo pipefail
 FIX="$1"; G="$2"; TURNS="${3:-8}"; shift 3
 NA="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SP="$(dirname "$G")/.."
@@ -21,55 +21,105 @@ if [ -z "$THINKER_DIR" ]; then
 fi
 
 owned_groups=()
+owned_prefix=""
+arm_prefix="${NA_FIXTURE_WINEPREFIX:-$SP/lad1/wine}"
+start_turn=$(python3 "$NA/scripts/fixture-runtime.py" start-turn "$NA/evals/fixtures/$FIX.json")
 
 cleanup_owned() {
   local pgid
+  local failed=0
+  if [ -n "$owned_prefix" ]; then
+    WINEPREFIX="$owned_prefix" wineserver -k || failed=1
+    timeout 10 env WINEPREFIX="$owned_prefix" wineserver -w || failed=1
+    owned_prefix=""
+  fi
   for pgid in "${owned_groups[@]}"; do
     # Every command below starts a new session, so its PID is also its process-group id.
     # Addressing that group reaches children without ever consulting the host process table.
     kill -CONT -- "-$pgid" 2>/dev/null || true
     kill -TERM -- "-$pgid" 2>/dev/null || true
   done
-  owned_groups=()
   sleep "${FIXTURE_CLEANUP_DELAY:-3}"
+  for pgid in "${owned_groups[@]}"; do
+    kill -KILL -- "-$pgid" 2>/dev/null || true
+    wait "$pgid" 2>/dev/null || true
+  done
+  owned_groups=()
+  return "$failed"
 }
 trap cleanup_owned EXIT
 trap 'exit 130' INT TERM
 
+command_result() {
+  rm -f "$G/na-command-result"
+  printf '%s' "$1" > "$G/na-command"
+  for ((j=0; j<${FIXTURE_COMMAND_WAIT_ATTEMPTS:-10}; j++)); do
+    [ ! -f "$G/na-command-result" ] || return 0
+    sleep "${FIXTURE_COMMAND_WAIT_DELAY:-1}"
+  done
+  return 1
+}
+
+sample() {
+  command_result move-stats || { echo "fixture stats command unanswered" >&2; return 1; }
+  python3 "$NA/scripts/fixture-stats.py" "$G/na-command-result"
+}
+
 for arm in "$@"; do
   label="${arm%%:*}"; setup="${arm#*:}"
-  echo "=== ARM $label   setup: ${setup:-none}"
   cleanup_owned
-  ( cd "$NA" && exec env SMAC_PLAY_DIR="$G" NA_WINEPREFIX="$SP/lad1/wine" \
+  if python3 "$NA/scripts/fixture-runtime.py" live "$arm_prefix"; then
+    echo "refusing arm: a game is already live in this Wine prefix" >&2; exit 1
+  else
+    probe_status=$?
+    [ "$probe_status" -eq 1 ] || { echo "cannot establish Wine prefix readiness" >&2; exit 1; }
+  fi
+  if command_result game-state; then
+    echo "refusing arm: a game already answers in this play directory" >&2; exit 1
+  fi
+  echo "=== ARM $label start_turn=$start_turn   setup: ${setup:-none}"
+  owned_prefix="$arm_prefix"
+  ( cd "$NA" && exec env SMAC_PLAY_DIR="$G" NA_WINEPREFIX="$arm_prefix" \
       THINKER_DIR="$THINKER_DIR" \
-      NA_SAVE="evals/fixtures/$FIX.sav" NA_EXIT_TURN=999 NA_AUTO_TURN=20 NA_TIMEOUT=900 \
+      NA_SAVE="evals/fixtures/$FIX.sav" NA_EXIT_TURN=999 NA_TIMEOUT=900 \
+      NA_AUTO_TURN= \
       setsid ./scripts/play-thinker.sh headless ) > "/tmp/arm-$label.log" 2>&1 &
   game_pid=$!
   owned_groups+=("$game_pid")
-  sleep "${FIXTURE_START_DELAY:-55}"
+  ready=false
+  for ((attempt=0; attempt<${FIXTURE_READY_ATTEMPTS:-90}; attempt++)); do
+    kill -0 "$game_pid" 2>/dev/null || { echo "game launcher exited before readiness" >&2; exit 1; }
+    if command_result game-state; then ready=true; break; fi
+  done
+  "$ready" || { echo "game did not become ready" >&2; exit 1; }
+  # No auto-turn and no driver yet: capture the fixture before anything can end a turn.
+  sample
   if [ -n "$setup" ]; then
-    rm -f "$G/na-command-result"; printf '%s' "$setup" > "$G/na-command"; sleep 4
+    command_result "$setup" || { echo "arm setup unanswered" >&2; exit 1; }
     echo "    setup -> $(cat "$G/na-command-result" 2>/dev/null | head -c 120)"
   fi
   ( cd "$NA" && exec setsid python3 scripts/drive-unattended.py "$G" "/tmp/arm-$label-turns.log" 900 \
       --no-viability ) > /dev/null 2>&1 &
   driver_pid=$!
   owned_groups+=("$driver_pid")
-  for i in $(seq 1 "$TURNS"); do
+  previous_turn="$start_turn"
+  for ((i=1; i<TURNS; i++)); do
+    advanced=false
+    for ((attempt=0; attempt<${FIXTURE_TURN_WAIT_ATTEMPTS:-40}; attempt++)); do
     sleep "${FIXTURE_TURN_DELAY:-22}"
     kill -0 "$driver_pid" 2>/dev/null || break
     kill -STOP "$driver_pid"; sleep "${FIXTURE_SIGNAL_DELAY:-1}"
-    rm -f "$G/na-command-result"; printf 'move-stats' > "$G/na-command"
-    for j in $(seq 1 "${FIXTURE_COMMAND_WAIT_ATTEMPTS:-10}"); do
-      [ -f "$G/na-command-result" ] && break
-      sleep "${FIXTURE_COMMAND_WAIT_DELAY:-1}"
-    done
-    # The move diagnostic line; in a practice arm (NA_PRACTICE_SKILL) it also carries the
-    # orchestrator's exact world-view metrics, and a failed sample stops the arm.
-    if [ -f "$G/na-command-result" ]; then
-      python3 "$NA/scripts/fixture-stats.py" "$G/na-command-result" || exit 1
+    command_result move-stats || { echo "fixture stats command unanswered" >&2; exit 1; }
+    current_turn=$(python3 "$NA/scripts/fixture-runtime.py" result-turn "$G/na-command-result")
+    if [ "$current_turn" -gt "$previous_turn" ]; then
+      python3 "$NA/scripts/fixture-stats.py" "$G/na-command-result"
+      previous_turn="$current_turn"
+      advanced=true
     fi
     kill -CONT "$driver_pid"
+    "$advanced" && break
+    done
+    "$advanced" || { echo "fixture turn did not advance" >&2; exit 1; }
   done
 done
 cleanup_owned

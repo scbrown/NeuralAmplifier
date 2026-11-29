@@ -32,7 +32,7 @@ from .skills import Skill, Trial
 #: data, so an installed wheel has no shape file and shapes_bytes() raises FileNotFoundError.
 SHAPES_PATH = Path(__file__).resolve().parents[3] / "shapes" / "na-skill.shapes.ttl"
 #: sha256 of the shape file's bytes. Change the file, change this, in the same review.
-SHAPES_SHA256 = "396cf93384841151666c5155a057e6b950cd027e32c4518eadc295c14f976d1a"
+SHAPES_SHA256 = "9cacda2b7a6ca1a364bf8c77dc6d23209f6d305d42009de90d7ed1fe84756a48"
 #: The name the shape is loaded under in a seat store.
 SHAPES_NAME = "na-skill"
 
@@ -149,6 +149,12 @@ def to_turtle(skill: Skill, *, authored_by: str | None = None, prefix: str = SKI
                     ("comparator", _str(success_check.comparator)),
                     ("target", _decimal(success_check.target)),
                     ("horizonTurns", _int(success_check.horizon_turns)),
+                    (
+                        "relative",
+                        '"'
+                        + str(success_check.relative).lower()
+                        + '"^^<http://www.w3.org/2001/XMLSchema#boolean>',
+                    ),
                 ],
             )
         )

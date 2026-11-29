@@ -193,6 +193,8 @@ na:PublicationShape a sh:NodeShape ;
 na:SuccessCheckShape a sh:NodeShape ;
     sh:targetClass na:SuccessCheck ;
     sh:property [
+        sh:path na:relative ; sh:datatype xsd:boolean ; sh:maxCount 1 ;
+    ] , [
         sh:path na:metric ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ;
         sh:in ( "base_count" "drone_total" "energy_income" "energy_reserves"
                 "factions_at_war" "labs_output" "military_units" "mineral_surplus"

@@ -1,73 +1,78 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
-foreign_driver=""
 foreign_game=""
 cleanup() {
-  [ -z "$foreign_driver" ] || kill -CONT "$foreign_driver" 2>/dev/null || true
-  [ -z "$foreign_driver" ] || kill "$foreign_driver" 2>/dev/null || true
   [ -z "$foreign_game" ] || kill "$foreign_game" 2>/dev/null || true
   rm -rf "$TMP"
 }
 trap cleanup EXIT
-
-mkdir -p "$TMP/repo/scripts" "$TMP/play"
-cp "$REPO/scripts/fixture_arms.sh" "$TMP/repo/scripts/fixture_arms.sh"
-
+mkdir -p "$TMP/repo/scripts" "$TMP/repo/evals/fixtures" "$TMP/play" "$TMP/bin"
+cp "$REPO/scripts/fixture_arms.sh" "$REPO/scripts/fixture-runtime.py" "$REPO/scripts/fixture-stats.py" "$TMP/repo/scripts/"
+printf '{"turn":42}' > "$TMP/repo/evals/fixtures/sample.json"
+cat > "$TMP/bin/wineserver" <<'EOF'
+#!/usr/bin/env bash
+printf '%s %s\n' "$WINEPREFIX" "$1" >> "$FIXTURE_EVENTS"
+EOF
 cat > "$TMP/repo/scripts/play-thinker.sh" <<'EOF'
 #!/usr/bin/env bash
-trap 'echo game-cont >> "$FIXTURE_EVENTS"' CONT
-trap 'echo game-term >> "$FIXTURE_EVENTS"; exit 0' TERM
-while :; do sleep 0.05; done
-EOF
-cat > "$TMP/repo/scripts/drive-unattended.py" <<'EOF'
-import os
-import signal
-import time
-
-events = os.environ["FIXTURE_EVENTS"]
-def record(name):
-    with open(events, "a", encoding="utf-8") as stream:
-        stream.write(name + "\n")
-signal.signal(signal.SIGCONT, lambda *_: record("driver-cont"))
-signal.signal(signal.SIGTERM, lambda *_: (record("driver-term"), exit(0)))
+[ -z "$NA_AUTO_TURN" ] || exit 2
+exec python3 - "$SMAC_PLAY_DIR" <<'PY'
+import json, os, signal, sys, time
+from pathlib import Path
+play = Path(sys.argv[1])
+def stop(*_):
+    with open(os.environ['FIXTURE_EVENTS'], 'a') as stream: stream.write('game-term\n')
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+turn = 42
 while True:
-    time.sleep(0.05)
+    command = play / 'na-command'
+    if command.exists():
+        command.unlink()
+        if (play / 'driver-started').exists(): turn += 1
+        temp = play / 'result.tmp'
+        temp.write_text(json.dumps({'turn':turn, 'detail':'pod=1'}))
+        temp.replace(play / 'na-command-result')
+    time.sleep(.005)
+PY
 EOF
-chmod +x "$TMP/repo/scripts/fixture_arms.sh" "$TMP/repo/scripts/play-thinker.sh"
-
+cat > "$TMP/repo/scripts/drive-unattended.py" <<'PY'
+import os, signal, sys, time
+from pathlib import Path
+Path(sys.argv[1], 'driver-started').touch()
+def stop(*_):
+    with open(os.environ['FIXTURE_EVENTS'], 'a') as stream: stream.write('driver-term\n')
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+while True: time.sleep(.01)
+PY
+chmod +x "$TMP/bin/wineserver" "$TMP/repo/scripts/play-thinker.sh"
 events="$TMP/events"
 run_fixture() {
-  FIXTURE_EVENTS="$events" THINKER_DIR="$TMP/thinker" \
-    FIXTURE_START_DELAY=0.1 FIXTURE_TURN_DELAY=0.1 FIXTURE_SIGNAL_DELAY=0.05 \
-    FIXTURE_CLEANUP_DELAY=0.1 FIXTURE_COMMAND_WAIT_ATTEMPTS=1 \
-    FIXTURE_COMMAND_WAIT_DELAY=0.01 \
-    "$TMP/repo/scripts/fixture_arms.sh" sample "$TMP/play" 1 "$@" >/dev/null
+  PATH="$TMP/bin:$PATH" FIXTURE_EVENTS="$events" THINKER_DIR="$TMP/thinker" \
+    FIXTURE_TURN_DELAY=.1 FIXTURE_SIGNAL_DELAY=.02 FIXTURE_CLEANUP_DELAY=.1 \
+    FIXTURE_COMMAND_WAIT_ATTEMPTS=20 FIXTURE_COMMAND_WAIT_DELAY=.01 \
+    "$TMP/repo/scripts/fixture_arms.sh" sample "$TMP/play" 2 "$@"
 }
-
-# A: an owned driver and game are sampled and cleaned up.
-run_fixture 'owned:'
-grep -q '^driver-cont$' "$events"
-grep -q '^driver-term$' "$events"
+run_fixture 'owned:' > "$TMP/output"
+grep -q 'start_turn=42' "$TMP/output"
+grep -q 'turn=42' "$TMP/output"
 grep -q '^game-term$' "$events"
-
-# These deliberately look like the old global matches. They are not children of the fixture.
-bash -c 'exec -a drive-unattended.py sleep 30' & foreign_driver=$!
-bash -c 'exec -a terranx.exe sleep 30' & foreign_game=$!
-
-# B: final cleanup with no owned processes leaves foreign matches alone.
-run_fixture
-kill -0 "$foreign_driver"
-kill -0 "$foreign_game"
-
-# C: foreign matches also survive while owned matches receive the expected signals.
-: > "$events"
-run_fixture 'mixed:'
-kill -0 "$foreign_driver"
-kill -0 "$foreign_game"
-grep -q '^driver-cont$' "$events"
 grep -q '^driver-term$' "$events"
-grep -q '^game-term$' "$events"
-echo "fixture arms signal only owned process groups: ok"
+grep -q ' -k$' "$events"
+grep -q ' -w$' "$events"
+# A game in the SAME prefix is refused, while a foreign prefix survives cleanup.
+WINEPREFIX="$TMP/../lad1/wine" bash -c 'exec -a terranx.exe sleep 30' & foreign_game=$!
+sleep .05
+if run_fixture 'refused:' > "$TMP/refused" 2>&1; then
+  echo 'live same-prefix game was not refused' >&2; exit 1
+fi
+kill -0 "$foreign_game"
+grep -q 'already live' "$TMP/refused"
+kill "$foreign_game"; wait "$foreign_game" 2>/dev/null || true; foreign_game=""
+# A stale result alone is not treated as a live game; an answering command is.
+rm -f "$TMP/play/driver-started"
+run_fixture 'again:' >/dev/null
+printf 'fixture arms baseline, owned prefix reap and live-game refusal: ok\n'

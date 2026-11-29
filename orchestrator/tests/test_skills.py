@@ -610,3 +610,21 @@ def test_retrieval_drops_a_skill_needing_a_knob_the_engine_lacks(runner: SkillRu
 def test_requires_must_name_knob_ids() -> None:
     with pytest.raises(LintError, match="requires"):
         SkillStore().save("x", "x", EXPAND, requires=["growth"])
+
+
+def test_relative_success_check_roundtrip_and_hash(tmp_path):
+    from dataclasses import replace
+
+    from neural_amplifier.skills import LintError, SuccessCheck, content_hash, hash_matches
+
+    check = SuccessCheck("base_count", "at_least", 1, 3, relative=True)
+    store = SkillStore(tmp_path)
+    skill = store.save(
+        "relative_growth", "grow", "def on_decision(view):\n    return None\n", check=check
+    )
+    reopened = SkillStore(tmp_path).get("relative_growth")
+    assert reopened.check == check
+    assert skill.hash != content_hash(skill.code, replace(check, relative=False))
+    assert not hash_matches(replace(skill, hash=content_hash(skill.code)))
+    with pytest.raises(LintError, match="boolean"):
+        replace(check, relative=1).validate()
