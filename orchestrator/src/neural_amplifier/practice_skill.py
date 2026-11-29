@@ -98,10 +98,24 @@ class PracticeBrain(SkillBrain):
         ]
 
     def record(self, path: str, view: WorldView) -> None:
-        rows = [
+        rows: list[dict[str, Any]] = [
             {"surface": view.surface_id, "action_id": action, "kept": kept, "fell_through": False}
             for action, kept in self.proposals
         ] or [{"surface": view.surface_id, "action_id": None, "kept": False, "fell_through": True}]
+        summary = {
+            "surface": (view.surface_id or "")[:60],
+            "action_space": [
+                {
+                    k: v[:60] if isinstance(v, str) else v
+                    for k, v in action.model_dump(include={"id", "action", "role", "cost"}).items()
+                }
+                for action in view.action_space[:12]
+            ],
+        }
+        labels = {action.id: action.action[:60] for action in view.action_space}
+        for row in rows:
+            row["view"] = summary
+            row["action_label"] = labels.get(row["action_id"])
         with Path(path).open("a", encoding="utf-8") as stream:
             for row in rows:
                 stream.write(json.dumps(row) + "\n")

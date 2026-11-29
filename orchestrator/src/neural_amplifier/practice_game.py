@@ -115,6 +115,25 @@ def parse_decisions(stdout: str, label: str) -> tuple[tuple[OrderOutcome, ...], 
     ), fell_through
 
 
+def parse_decision_views(stdout: str, label: str) -> list[dict[str, Any]]:
+    """Optional JSONL detail emitted alongside the unchanged arm summary.
+
+    Old harness output has no detail lines and therefore supplies no examples.
+    """
+    current = None
+    rows = []
+    for line in stdout.splitlines():
+        arm = _ARM.match(line)
+        if arm:
+            current = arm.group(1)
+        elif current == label and line.strip().startswith("decision "):
+            row = json.loads(line.strip()[len("decision ") :])
+            if not isinstance(row, dict):
+                raise ValueError("malformed practice decision view")
+            rows.append(row)
+    return rows
+
+
 def parse_rng_seed(stdout: str, label: str) -> int:
     """Read exactly one acknowledged uint32 reseed for this practice arm."""
     current = None
@@ -176,6 +195,8 @@ class GameHostTrialRunner:
         self.controls: dict[Seed, list[tuple[list[dict[str, float]], dict[str, str] | None]]] = {}
         self.evidence: dict[Seed, tuple[tuple[OrderOutcome, ...], int]] = {}
         self.rng_seeds: dict[Seed, int] = {}
+        self.control_examples: dict[Seed, list[dict[str, Any]]] = {}
+        self.chosen_actions: dict[Seed, tuple[tuple[str, str], ...]] = {}
         self.timeout = timeout
         self.run_process: Run = run or _run
 
@@ -193,6 +214,7 @@ class GameHostTrialRunner:
     def _collect(
         self, skill: Skill, seed: Seed
     ) -> tuple[list[dict[str, float]], dict[str, str] | None]:
+        self.chosen_actions[seed] = ()
         with tempfile.TemporaryDirectory(prefix="na-practice-") as tmp:
             path = Path(tmp) / f"{skill.name}-v{skill.version}.json"
             path.write_text(json.dumps(_skill_to_json(skill), sort_keys=True), encoding="utf-8")
@@ -204,6 +226,14 @@ class GameHostTrialRunner:
         rows, error = self._rows(seed, done.returncode, done.stdout or "", done.stderr or "")
         if error is None and skill.name == "practice_control" and self.evidence[seed][0]:
             error = {"failure": "host", "detail": "passthrough control answered decisions"}
+        if error is None and skill.name == "practice_control":
+            examples = self.control_examples.setdefault(seed, [])
+            for row in parse_decision_views(done.stdout or "", seed.label):
+                view = row.get("view")
+                if isinstance(view, dict):
+                    surface = view.get("surface")
+                    if sum(v.get("surface") == surface for v in examples) < 3:
+                        examples.append(view)
         return rows, error
 
     def _rows(
@@ -237,6 +267,14 @@ class GameHostTrialRunner:
             try:
                 self.evidence[seed] = parse_decisions(stdout, seed.label)
                 self.rng_seeds[seed] = parse_rng_seed(stdout, seed.label)
+                self.chosen_actions[seed] = tuple(
+                    (
+                        str(row.get("surface") or ""),
+                        str(row.get("action_label") or row.get("action_id") or ""),
+                    )
+                    for row in parse_decision_views(stdout, seed.label)
+                    if not row.get("fell_through", True)
+                )
             except ValueError as exc:
                 detail = str(exc)
         return rows, None if detail is None else {"failure": "host", "detail": detail}
@@ -303,6 +341,8 @@ class GameHostTrialRunner:
             refusals=refusals,
             orders=orders,
             rng_seed=self.rng_seeds[seed],
+            control_examples=tuple(self.control_examples.get(seed, [])),
+            chosen_actions=self.chosen_actions.get(seed, ()),
             fell_through=not orders,
         )
 

@@ -17,4 +17,8 @@ def summarize(path: Path) -> str:
 
 
 if __name__ == "__main__":
-    print(summarize(Path(sys.argv[1])))
+    path = Path(sys.argv[1])
+    print(summarize(path))
+    if "--views" in sys.argv[2:]:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            print("    decision " + json.dumps(json.loads(line), separators=(",", ":")))

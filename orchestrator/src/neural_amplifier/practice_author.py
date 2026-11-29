@@ -21,6 +21,7 @@ import json
 import math
 import os
 import re
+from collections import Counter
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -109,8 +110,46 @@ class ModelAuthor:
         return parse_draft(text)
 
 
+OBSERVED_DECISIONS_CAP = 2500
+
+
+def observed_decisions(history: Sequence[RoundFeedback]) -> str:
+    """One block per surface, with stable ordering and an exact character ceiling."""
+    surfaces: dict[str, set[str]] = {}
+    for feedback in history:
+        for trial in feedback.trials:
+            for view in trial.control_examples:
+                surface = str(view.get("surface") or "")[:60]
+                surfaces.setdefault(surface, set()).add(
+                    json.dumps(view.get("action_space", []), sort_keys=True, separators=(",", ":"))
+                )
+    blocks = [
+        surface + ":\n" + "\n".join(sorted(views)) for surface, views in sorted(surfaces.items())
+    ]
+    return "\n".join(blocks)[:OBSERVED_DECISIONS_CAP]
+
+
 def prompt(goal: Goal, history: Sequence[RoundFeedback]) -> str:
     """The author's user message: the goal, the measurable vocabulary, every earlier round."""
+    rounds = []
+    for feedback in history:
+        data = feedback.as_dict()
+        for trial, report in zip(feedback.trials, data["trials"], strict=True):
+            # Examples belong only in the bounded section, never duplicated in history.
+            report.pop("control_examples", None)
+            report.pop("chosen_actions", None)
+            counts = Counter(trial.chosen_actions)
+            report["chosen_action_counts"] = [
+                f"{surface}: {label} x{count}" for (surface, label), count in sorted(counts.items())
+            ]
+            report["metric_delta_vs_control"] = (
+                trial.check.observed - trial.control_observed
+                if trial.check is not None
+                and trial.check.observed is not None
+                and trial.control_observed is not None
+                else None
+            )
+        rounds.append(data)
     return json.dumps(
         {
             "goal": {
@@ -120,7 +159,8 @@ def prompt(goal: Goal, history: Sequence[RoundFeedback]) -> str:
             },
             "metrics": sorted(VOCABULARY),
             "comparators": list(COMPARATORS),
-            "earlier_rounds": [r.as_dict() for r in history],
+            "Observed decisions": observed_decisions(history),
+            "earlier_rounds": rounds,
         },
         indent=1,
     )
