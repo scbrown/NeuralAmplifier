@@ -1,0 +1,215 @@
+"""The model practice author and the game-host trial runner, with no model and no game.
+
+The author's model call is a stub; the game-host runner's process is a stub. Nothing here runs
+``claude``, wine or the game.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from neural_amplifier.brain import BrainError
+from neural_amplifier.practice import Goal, Seed, loop
+from neural_amplifier.practice_author import DEFAULT_AUTHOR_MODEL, ModelAuthor, parse_draft
+from neural_amplifier.practice_game import FIXTURE_ARMS, GameHostTrialRunner, parse_arms
+from neural_amplifier.skills import SkillStore, SuccessCheck
+
+BROKEN = 'def on_decision(view):\n    return choose(view["colony_pods"][0], "expand")\n'
+CHECK = {"metric": "base_count", "comparator": "at_least", "target": 6, "horizon_turns": 25}
+GOAL = Goal("expand_when_paid", "build a colony pod while the base has surplus")
+
+
+class _Trials:
+    """Every trial fails: the loop keeps asking the author until the cap or the round limit."""
+
+    def run(self, skill, seed):  # noqa: ANN001, ANN201
+        from neural_amplifier.practice import TrialReport
+
+        return TrialReport(seed, "fail", fell_through=True)
+
+
+SEEDS = [Seed("a"), Seed("b"), Seed("c")]
+
+
+class StubModel:
+    def __init__(self, cost: float = 0.04, reply: str | None = None) -> None:
+        self.cost = cost
+        self.reply = reply or json.dumps({"code": BROKEN, "check": CHECK})
+        self.calls: list[tuple[str, str, str]] = []
+
+    def __call__(self, system: str, prompt: str, model: str) -> tuple[str, float]:
+        self.calls.append((system, prompt, model))
+        return self.reply, self.cost
+
+
+def test_the_model_comes_from_na_brain_model_else_haiku(monkeypatch) -> None:
+    monkeypatch.delenv("NA_BRAIN_MODEL", raising=False)
+    assert ModelAuthor(1.0, call=StubModel()).model == DEFAULT_AUTHOR_MODEL
+    assert "haiku" in DEFAULT_AUTHOR_MODEL
+    monkeypatch.setenv("NA_BRAIN_MODEL", "claude-sonnet-5-5")
+    stub = StubModel()
+    author = ModelAuthor(1.0, call=stub)
+    loop(GOAL, author, _Trials(), SEEDS, store=SkillStore(), max_rounds=1)
+    assert stub.calls[0][2] == "claude-sonnet-5-5"
+
+
+def test_the_spend_cap_shelves_with_spend_ceiling() -> None:
+    stub = StubModel(cost=0.04)
+    author = ModelAuthor(0.10, call=stub)
+    store = SkillStore()
+    result = loop(GOAL, author, _Trials(), SEEDS, store=store)
+    # 0.04, 0.08 are under the cap; the third call takes it to 0.12, so no fourth call is made.
+    assert len(stub.calls) == 3 and author.calls == 3
+    assert result.outcome == "shelved"
+    assert result.reason.startswith("spend-ceiling")
+    assert len(result.rounds) == 3
+    assert author.spent() == pytest.approx(0.12)
+    assert all(s.status == "retired" for s in store.history(GOAL.name))
+    assert all(s.retired_reason == result.reason for s in store.history(GOAL.name))
+
+
+def test_a_spent_ledger_refuses_the_very_first_call() -> None:
+    stub = StubModel()
+    author = ModelAuthor(0.05, call=stub)
+    author._key = ""  # a fresh loop
+    author.ledger.charge("practice:expand_when_paid:1", 0.05)
+    result = loop(GOAL, author, _Trials(), SEEDS, store=SkillStore())
+    assert stub.calls == [] and result.rounds == ()
+    assert result.outcome == "shelved" and result.reason.startswith("spend-ceiling")
+
+
+def test_each_loop_is_metered_on_its_own() -> None:
+    stub = StubModel(cost=0.04)
+    author = ModelAuthor(0.10, call=stub)
+    loop(GOAL, author, _Trials(), SEEDS, store=SkillStore(), max_rounds=2)
+    second = loop(GOAL, author, _Trials(), SEEDS, store=SkillStore(), max_rounds=2)
+    assert len(stub.calls) == 4 and second.reason.startswith("shelved after 2")
+
+
+def test_the_prompt_carries_the_feedback() -> None:
+    stub = StubModel()
+    loop(GOAL, ModelAuthor(1.0, call=stub), _Trials(), SEEDS, store=SkillStore(), max_rounds=2)
+    first, second = (json.loads(p) for _, p, _ in stub.calls)
+    assert first["earlier_rounds"] == [] and "base_count" in first["metrics"]
+    assert second["earlier_rounds"][0]["trials"][0]["fell_through"] is True
+
+
+def test_a_billed_model_failure_is_charged_and_halts() -> None:
+    def failing(system: str, prompt: str, model: str) -> tuple[str, float]:
+        error = BrainError("claude -p reported an error: overloaded")
+        error.cost_usd = 0.02  # type: ignore[attr-defined]
+        raise error
+
+    author = ModelAuthor(1.0, call=failing)
+    result = loop(GOAL, author, _Trials(), SEEDS, store=SkillStore())
+    assert result.outcome == "shelved" and result.reason.startswith("author-error")
+    assert author.spent() == pytest.approx(0.02)
+
+
+@pytest.mark.parametrize("bad", [0, -1, float("nan"), float("inf"), True])
+def test_the_cap_must_be_a_positive_amount(bad: float) -> None:
+    with pytest.raises(ValueError, match="budget_usd"):
+        ModelAuthor(bad, call=StubModel())
+
+
+def test_parse_draft_reads_fenced_or_bare_json_and_refuses_prose() -> None:
+    fenced = parse_draft(
+        "here:\n```json\n" + json.dumps({"code": BROKEN, "check": CHECK}) + "\n```"
+    )
+    assert fenced.code == BROKEN and fenced.check == CHECK
+    bare = parse_draft(json.dumps({"code": BROKEN, "check": CHECK, "requires": ["focus.fight"]}))
+    assert bare.requires == ("focus.fight",)
+    prose = parse_draft("I would build a colony pod.")
+    assert prose.check is None and "no draft JSON" in prose.code
+
+
+# --------------------------------------------------------------------------------------------
+# The game-host runner
+# --------------------------------------------------------------------------------------------
+
+ARMS_OUT = """=== ARM paid   setup: none
+    turn=42   pod=1         wp=0         spent=0   built=0   enroute=1    mode=a  ut=3
+    turn=43   pod=None      wp=2         spent=33  built=1   enroute=0    mode=b  ut=4
+=== done
+"""
+
+
+class StubProcess:
+    def __init__(self, stdout: str = ARMS_OUT, returncode: int = 0) -> None:
+        self.stdout = stdout
+        self.returncode = returncode
+        self.seen: list[tuple[list[str], dict[str, str]]] = []
+
+    def __call__(
+        self, argv: Sequence[str], env: Mapping[str, str], timeout: float
+    ) -> subprocess.CompletedProcess[str]:
+        skill = json.loads(Path(env["NA_PRACTICE_SKILL"]).read_text(encoding="utf-8"))
+        self.seen.append((list(argv), {"skill": skill["name"]}))
+        return subprocess.CompletedProcess(list(argv), self.returncode, self.stdout, "boom")
+
+
+def _skill(check: dict):  # noqa: ANN202
+    # The stats line's keys (turn, built) are not vocabulary metrics, so the check is set
+    # directly rather than through save, which would refuse it.
+    saved = SkillStore().save("expand_when_paid", "expand", BROKEN, check=CHECK)
+    return replace(saved, check=SuccessCheck(**check))
+
+
+def test_the_game_host_runner_needs_the_explicit_flag(tmp_path) -> None:
+    with pytest.raises(RuntimeError, match="enabled=True"):
+        GameHostTrialRunner(tmp_path)
+
+
+def test_the_argv_is_one_fixture_arms_invocation(tmp_path) -> None:
+    stub = StubProcess()
+    runner = GameHostTrialRunner(
+        tmp_path, turns=2, arms={"paid": "set focus.fight=1"}, enabled=True, run=stub
+    )
+    assert FIXTURE_ARMS.name == "fixture_arms.sh" and FIXTURE_ARMS.is_file()
+    assert runner.argv(Seed("m1_turn40", "paid")) == [
+        str(FIXTURE_ARMS),
+        "m1_turn40",
+        str(tmp_path),
+        "2",
+        "paid:set focus.fight=1",
+    ]
+    assert runner.argv(Seed("m1_turn40"))[-1] == "as_captured:"
+    built = {"metric": "built", "comparator": "at_least", "target": 1, "horizon_turns": 2}
+    report = runner.run(_skill(built), Seed("m1_turn40", "paid"))
+    assert report.verdict == "pass" and report.deltas["built"] == 1
+    assert stub.seen[0][0][-1] == "paid:set focus.fight=1"
+    assert stub.seen[0][1]["skill"] == "expand_when_paid"
+
+
+def test_parse_arms_reads_numeric_pairs_per_arm() -> None:
+    arms = parse_arms(ARMS_OUT)
+    assert list(arms) == ["paid"]
+    first, last = arms["paid"]
+    assert first["turn"] == 42 and first["pod"] == 1 and "mode" not in first
+    assert "pod" not in last and last["built"] == 1 and last["spent"] == 33
+
+
+def test_judge_applies_the_baseline_and_reads_the_last_turn(tmp_path) -> None:
+    runner = GameHostTrialRunner(tmp_path, enabled=True, run=StubProcess())
+    seed = Seed("m1_turn40", "paid")
+    # turn is reported on every line: 42 then 43.
+    met_after = _skill(
+        {"metric": "turn", "comparator": "at_least", "target": 43, "horizon_turns": 2}
+    )
+    report = runner.judge(met_after, seed, 0, ARMS_OUT)
+    assert report.verdict == "pass" and report.baseline is not None
+    assert not report.baseline.passed and report.check is not None and report.check.observed == 43
+    assert report.deltas["turn"] == 1
+    already = _skill({"metric": "turn", "comparator": "at_least", "target": 1, "horizon_turns": 2})
+    refused = runner.judge(already, seed, 0, ARMS_OUT)
+    assert refused.verdict == "fail" and refused.refusals[0].stage == "baseline"
+    crashed = runner.judge(met_after, seed, 3, "", "wine: not found")
+    assert crashed.script_error is not None and "exited 3" in crashed.script_error["detail"]
+    silent = runner.judge(met_after, Seed("m1_turn40", "other"), 0, ARMS_OUT)
+    assert silent.script_error is not None and "no turns" in silent.script_error["detail"]

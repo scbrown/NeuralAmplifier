@@ -209,9 +209,19 @@ class SpendLedger:
     def write(self, record: DecisionRecord) -> None:
         """The Sink half: every record the log receives is added to its game's total."""
         cost = record_cost(record)
-        if cost is None or cost <= 0:
+        if cost is None:
             return
-        key = self._key(record.game_id or "", record.seat)
+        self.charge(record.game_id or "", cost, record.seat)
+
+    def charge(self, game_id: str, cost: float, seat: int | None = None) -> None:
+        """Add one billed call that has no decision record, such as a practice author's.
+
+        The same meter :meth:`write` feeds, so a practice run's ceiling is this ledger's ceiling.
+        A non-positive or non-finite cost adds nothing.
+        """
+        if not math.isfinite(cost) or cost <= 0:
+            return
+        key = self._key(game_id, seat)
         with self._lock:
             self._spent[key] = self._spent.get(key, 0.0) + cost
 

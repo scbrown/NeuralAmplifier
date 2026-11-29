@@ -13,7 +13,14 @@
 All seeds pass: the trials are recorded and the candidate is promoted to ``verified``, which the
 store allows only with passing trials from at least ``min_verified_seeds`` distinct seeds (§5.4).
 No pass by the last round (four, as Voyager): the run is **shelved** — every candidate it minted
-is retired with the reason recorded, so none of them is ever retrieved.
+is retired with the reason recorded, so none of them is ever retrieved. A version the store
+handed back because it already existed was not minted by this run and is left as it was. An
+author that stops (:class:`AuthorHalted`, e.g. its spend ceiling) shelves the run the same way.
+
+**The baseline guard.** A trial passes only when the check was UNMET on the seed before the
+skill acted and MET after. A check the seed already meets proves nothing about the skill, so it
+is refused at trial time (stage ``baseline``) without running the skill, and the loop downgrades
+any ``pass`` report whose runner did not show an unmet baseline.
 
 The seam is the two protocols. :class:`OfflineTrialRunner` here trials a skill over the captured
 world views with no game; a game-host runner replays a save fixture under the same protocol. A
@@ -34,7 +41,7 @@ from __future__ import annotations
 import json
 import zlib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -67,7 +74,7 @@ DEFAULT_FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / 
 #: The variant label that leaves a capture as it was recorded.
 AS_CAPTURED = "as_captured"
 
-RefusalStage = Literal["save", "validation", "guard", "order_gate"]
+RefusalStage = Literal["save", "baseline", "validation", "guard", "order_gate"]
 Outcome = Literal["admitted", "shelved"]
 
 
@@ -155,6 +162,8 @@ class TrialReport:
     refusals: tuple[Refusal, ...] = ()
     orders: tuple[OrderOutcome, ...] = ()
     check: CheckVerdict | None = None
+    #: The same check judged on the seed BEFORE the skill acted. A pass needs it unmet.
+    baseline: CheckVerdict | None = None
     #: True when the skill returned nothing on this seed: a trial it did not act in proves nothing.
     fell_through: bool = False
     deltas: dict[str, float] = field(default_factory=dict)
@@ -201,8 +210,19 @@ class PracticeResult:
     reason: str
 
 
+class AuthorHalted(Exception):
+    """The author will write no more drafts; ``reason`` is recorded as the shelf reason."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 class Author(Protocol):
-    """Writes a draft for ``goal``; ``history`` is every earlier round's feedback, oldest first."""
+    """Writes a draft for ``goal``; ``history`` is every earlier round's feedback, oldest first.
+
+    Raises :class:`AuthorHalted` to stop the run (it is then shelved with that reason).
+    """
 
     def write(self, goal: Goal, history: Sequence[RoundFeedback]) -> Draft: ...
 
@@ -244,8 +264,14 @@ def loop(
     history: list[RoundFeedback] = []
     minted: list[int] = []
     last: Skill | None = None
+    halted: str | None = None
     for number in range(1, max_rounds + 1):
-        draft = author.write(goal, tuple(history))
+        try:
+            draft = author.write(goal, tuple(history))
+        except AuthorHalted as exc:
+            halted = exc.reason
+            break
+        existing = {s.version for s in store.history(goal.name)}
         try:
             skill = store.save(
                 goal.name,
@@ -270,10 +296,12 @@ def loop(
             history.append(RoundFeedback(number, None, save_refusal=Refusal("save", why)))
             continue
         last = skill
-        if skill.version not in minted and skill.status == "candidate":
+        # Created, not merely returned: an identical version already in the store belongs to
+        # whoever saved it, and this run's shelf must not retire it.
+        if skill.version not in existing and skill.version not in minted:
             minted.append(skill.version)
 
-        reports = tuple(trial_runner.run(skill, seed) for seed in distinct)
+        reports = tuple(_trusted(trial_runner.run(skill, seed)) for seed in distinct)
         feedback = RoundFeedback(number, skill.ref, trials=reports)
         history.append(feedback)
         for report in reports:
@@ -294,7 +322,7 @@ def loop(
                 f"{admitted.ref} passed on all {len(distinct)} seeds in round {number}",
             )
 
-    reason = _shelf_reason(history, max_rounds)
+    reason = halted if halted is not None else _shelf_reason(history, max_rounds)
     for version in minted:
         current = store.get(goal.name, version)
         if current is not None and current.status == "candidate":
@@ -302,6 +330,36 @@ def loop(
             if last is not None and last.version == version:
                 last = retired
     return PracticeResult("shelved", last, tuple(history), reason)
+
+
+def judge_baseline(
+    check: SuccessCheck, before: Mapping[str, float]
+) -> tuple[CheckVerdict, Refusal | None]:
+    """The check judged on the seed before the skill acts, and the refusal when it is already met.
+
+    A met baseline means the seed hands the skill its success: such a trial cannot pass.
+    """
+    ok, observed, detail = check.judge({k: float(v) for k, v in before.items()})
+    verdict = CheckVerdict(check.describe(), ok, observed, detail)
+    if not ok:
+        return verdict, None
+    return verdict, Refusal(
+        "baseline",
+        f"the seed already meets {check.describe()} before the skill acts "
+        f"(observed {observed:g}); a trial must start with the check unmet",
+    )
+
+
+def _trusted(report: TrialReport) -> TrialReport:
+    """A ``pass`` stands only with a baseline shown unmet; any other pass becomes a fail."""
+    if report.verdict != "pass" or (report.baseline is not None and not report.baseline.passed):
+        return report
+    why = (
+        "the runner reported no baseline for the check"
+        if report.baseline is None
+        else "the check was already met before the skill acted"
+    )
+    return replace(report, verdict="fail", refusals=(*report.refusals, Refusal("baseline", why)))
 
 
 def _shelf_reason(history: Sequence[RoundFeedback], max_rounds: int) -> str:
@@ -398,6 +456,11 @@ class OfflineTrialRunner:
 
     def run(self, skill: Skill, seed: Seed) -> TrialReport:
         world_view = self.world_view(seed)
+        baseline: CheckVerdict | None = None
+        if skill.check is not None:
+            baseline, refused = judge_baseline(skill.check, world_view.metrics or {})
+            if refused is not None:
+                return TrialReport(seed, "fail", refusals=(refused,), baseline=baseline)
         brain = _TrialBrain(
             skill,
             SkillBrain(
@@ -480,6 +543,7 @@ class OfflineTrialRunner:
             refusals=tuple(refusals),
             orders=tuple(outcomes),
             check=verdict,
+            baseline=baseline,
             deltas=deltas,
         )
 

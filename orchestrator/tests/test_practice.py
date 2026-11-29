@@ -11,6 +11,7 @@ from collections.abc import Sequence
 
 import pytest
 
+from neural_amplifier.contract import Orders, WorldView
 from neural_amplifier.practice import (
     MAX_ROUNDS,
     Draft,
@@ -18,6 +19,8 @@ from neural_amplifier.practice import (
     OfflineTrialRunner,
     RoundFeedback,
     Seed,
+    TrialReport,
+    immediate_effects,
     loop,
 )
 from neural_amplifier.skill_runner import SkillRunner
@@ -60,19 +63,35 @@ def on_decision(view):
     return None
 """
 
-CHECK = {"metric": "base_count", "comparator": "at_least", "target": 1, "horizon_turns": 25}
+#: Unmet on every seed below (each starts at five bases), met once a pod founds a sixth.
+CHECK = {"metric": "base_count", "comparator": "at_least", "target": 6, "horizon_turns": 25}
+#: Met by the five-base capture before any skill acts: it proves nothing.
+VACUOUS = {**CHECK, "target": 1}
 GOAL = Goal(
     "expand_when_paid",
     "base production: build a colony pod while the base has mineral surplus",
     ("base.production",),
 )
-VARIANTS = {"lean": {"mineral_surplus": 3}, "rich": {"energy_reserves": 900}}
+VARIANTS = {
+    "lean": {"mineral_surplus": 3},
+    "rich": {"energy_reserves": 900},
+    "small": {"base_count": 5},
+}
 SEEDS = [
     Seed("base_production_turn42"),
     Seed("base_production_turn42", "lean"),
     Seed("base_production_turn42", "rich"),
-    Seed("base_production_turn135"),
+    Seed("base_production_turn135", "small"),
 ]
+
+
+def founds(view: WorldView, orders: Orders) -> dict[str, float]:
+    """The test's stand-in engine: a chosen colony pod founds one more base."""
+    after = immediate_effects(view, orders)
+    pods = {a.id for a in view.action_space if a.action == "Colony Pod"}
+    if any(c.action_id in pods for c in orders.choices):
+        after["base_count"] = after.get("base_count", 0.0) + 1
+    return after
 
 
 class ScriptedAuthor:
@@ -89,7 +108,7 @@ class ScriptedAuthor:
 
 @pytest.fixture(scope="module")
 def trials() -> OfflineTrialRunner:
-    runner = OfflineTrialRunner(runner=SkillRunner(), variants=VARIANTS)
+    runner = OfflineTrialRunner(runner=SkillRunner(), variants=VARIANTS, project=founds)
     yield runner
     runner.close()
 
@@ -172,11 +191,13 @@ def test_feedback_carries_the_script_error_refusals_outcomes_and_verdict(
     assert gate.stage == "order_gate" and "skip" in gate.detail
 
     verdict = missed.trials[0].check
-    assert verdict is not None and not verdict.passed and verdict.observed == 5.0
+    assert verdict is not None and not verdict.passed and verdict.observed == 6.0
     assert "base_count" in verdict.detail
+    baseline = missed.trials[0].baseline
+    assert baseline is not None and not baseline.passed and baseline.observed == 5.0
     [pod] = missed.trials[0].orders
     assert (pod.kind, pod.outcome, pod.engine) == ("choose", "accepted", "unknown")
-    assert missed.trials[0].deltas == {"minerals_remaining": -33.0}
+    assert missed.trials[0].deltas == {"base_count": 1.0, "minerals_remaining": -33.0}
 
     # Structured, not prose: every round serialises to plain data the author can read.
     json.dumps([r.as_dict() for r in author.seen[-1]])
@@ -185,7 +206,8 @@ def test_feedback_carries_the_script_error_refusals_outcomes_and_verdict(
 def test_the_guard_refusal_reaches_the_author(trials: OfflineTrialRunner) -> None:
     runner = OfflineTrialRunner(runner=trials.runner, variants={"broke": {"energy_reserves": 0}})
     store = SkillStore()
-    skill = store.save("hurry", "hurry", HURRY_ALWAYS, check=CHECK)
+    reserves = {"metric": "minerals_remaining", "comparator": "at_most", "target": 0}
+    skill = store.save("hurry", "hurry", HURRY_ALWAYS, check={**reserves, "horizon_turns": 1})
     report = runner.run(skill, Seed("base_hurry_turn42", "broke"))
     assert report.verdict == "fail"
     assert [r.stage for r in report.refusals] == ["guard"]
@@ -249,7 +271,9 @@ def test_admission_needs_enough_distinct_seeds(trials: OfflineTrialRunner) -> No
 
 def test_one_failing_seed_keeps_the_candidate_out(trials: OfflineTrialRunner) -> None:
     # Surplus below the threshold on one seed: the skill falls through there, which proves nothing.
-    runner = OfflineTrialRunner(runner=trials.runner, variants={"poor": {"mineral_surplus": 0}})
+    runner = OfflineTrialRunner(
+        runner=trials.runner, variants={**VARIANTS, "poor": {"mineral_surplus": 0}}, project=founds
+    )
     seeds = [*SEEDS[:1], Seed("base_production_turn42", "poor"), SEEDS[3]]
     store = SkillStore(min_verified_seeds=2)
     result = loop(GOAL, ScriptedAuthor([Draft(EXPAND, CHECK)]), runner, seeds, store=store)
@@ -262,7 +286,10 @@ def test_seeds_are_distinct_and_unknown_labels_and_metrics_are_refused(
     trials: OfflineTrialRunner,
 ) -> None:
     assert len({s.number for s in SEEDS}) == len(SEEDS)
-    assert trials.seeds(["base_production_turn42"]) == SEEDS[:3]
+    assert trials.seeds(["base_production_turn42"]) == [
+        *SEEDS[:3],
+        Seed("base_production_turn42", "small"),
+    ]
     with pytest.raises(ValueError, match="unknown seed label"):
         trials.world_view(Seed("base_production_turn42", "nope"))
     with pytest.raises(ValueError, match="unknown metric"):
@@ -287,3 +314,88 @@ def test_a_draft_identical_to_a_retired_version_is_refused_not_promoted(
     assert retired is not None and retired.status == "retired" and retired.trials == ()
     assert result.outcome == "admitted" and result.skill is not None
     assert result.skill.version == old.version + 1
+
+
+# --------------------------------------------------------------------------------------------
+# Slice 2: the baseline guard, created-vs-returned, lineage
+# --------------------------------------------------------------------------------------------
+
+
+def test_a_check_the_capture_already_meets_is_refused_not_passed(
+    trials: OfflineTrialRunner,
+) -> None:
+    store = SkillStore()
+    skill = store.save(GOAL.name, GOAL.description, EXPAND, check=VACUOUS)
+    report = trials.run(skill, Seed("base_production_turn42"))  # five bases already
+    assert report.verdict == "fail"
+    [refusal] = report.refusals
+    assert refusal.stage == "baseline" and "already meets" in refusal.detail
+    assert report.baseline is not None and report.baseline.passed
+    assert report.baseline.observed == 5.0
+    assert report.check is None and report.orders == ()  # the skill never ran
+    json.dumps(report.as_dict())
+
+    result = loop(GOAL, ScriptedAuthor([Draft(EXPAND, VACUOUS)]), trials, SEEDS, store=store)
+    assert result.outcome == "shelved"
+    assert all(t.refusals[0].stage == "baseline" for r in result.rounds for t in r.trials)
+
+
+class _NoBaselineRunner:
+    """A runner that claims a pass without showing the check was unmet first."""
+
+    def run(self, skill, seed):  # noqa: ANN001, ANN201
+        return TrialReport(seed, "pass")
+
+
+def test_the_loop_refuses_a_pass_without_an_unmet_baseline() -> None:
+    result = loop(GOAL, ScriptedAuthor([Draft(EXPAND, CHECK)]), _NoBaselineRunner(), SEEDS)
+    assert result.outcome == "shelved"
+    trial = result.rounds[0].trials[0]
+    assert trial.verdict == "fail" and trial.refusals[-1].stage == "baseline"
+
+
+def test_a_shelve_retires_only_versions_this_run_minted(trials: OfflineTrialRunner) -> None:
+    store = SkillStore()
+    theirs = store.save(GOAL.name, GOAL.description, BROKEN, check=CHECK, require_check=True)
+    result = loop(GOAL, ScriptedAuthor([Draft(BROKEN, CHECK)]), trials, SEEDS, store=store)
+    assert result.outcome == "shelved"
+    survivor = store.get(GOAL.name, theirs.version)
+    assert survivor is not None and survivor.status == "candidate"
+    assert survivor.retired_reason is None
+
+    # A version the run did mint is still retired alongside it.
+    mixed = ScriptedAuthor([Draft(BROKEN, CHECK), Draft(INVENTED, CHECK)])
+    loop(GOAL, mixed, trials, SEEDS, store=store, max_rounds=2)
+    statuses = {s.version: s.status for s in store.history(GOAL.name)}
+    assert statuses[theirs.version] == "candidate"
+    assert statuses[theirs.version + 1] == "retired"
+
+
+def test_same_code_new_check_is_a_new_version_that_supersedes_the_old() -> None:
+    store = SkillStore()
+    v1 = store.save(GOAL.name, GOAL.description, EXPAND, check=CHECK)
+    v2 = store.save(GOAL.name, GOAL.description, EXPAND, check={**CHECK, "target": 7})
+    assert v2.version == v1.version + 1
+    assert v2.hash != v1.hash
+    assert v2.supersedes == v1.hash and v2.supersedes != v2.hash
+    # Saving the same claim again returns it; an int and a float target are the same claim.
+    assert store.save(GOAL.name, GOAL.description, EXPAND, check={**CHECK, "target": 7.0}) == v2
+
+
+def test_lineage_and_legacy_hashes_survive_reopening(tmp_path) -> None:
+    store = SkillStore(tmp_path)
+    v1 = store.save(GOAL.name, GOAL.description, EXPAND, check=CHECK)
+    v2 = store.save(GOAL.name, GOAL.description, EXPAND, check={**CHECK, "target": 7})
+    reopened = SkillStore(tmp_path)
+    assert reopened.get(GOAL.name, 2) == v2 and reopened.get(GOAL.name, 2).supersedes == v1.hash
+
+
+def test_a_legacy_code_only_hash_still_matches_but_tampered_code_does_not() -> None:
+    from dataclasses import replace
+
+    from neural_amplifier.skills import Skill, content_hash, hash_matches
+
+    legacy = Skill(GOAL.name, 1, "d", EXPAND, content_hash(EXPAND), check=SuccessCheck(**CHECK))
+    assert hash_matches(legacy)
+    assert hash_matches(replace(legacy, hash=content_hash(EXPAND, legacy.check)))
+    assert not hash_matches(replace(legacy, code=EXPAND + "# tampered\n"))

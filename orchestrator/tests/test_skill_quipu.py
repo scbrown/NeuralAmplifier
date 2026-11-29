@@ -317,7 +317,9 @@ def test_same_code_with_a_new_check_is_its_own_version_node(
     book = QuipuSkillStore(backend)
     v1 = book.save("expand", "colony pod", CODE)
     v2 = book.save("expand", "colony pod", CODE, check=CHECK)
-    assert (v1.version, v2.version, v1.hash) == (1, 2, v2.hash)
+    assert (v1.version, v2.version) == (1, 2)
+    # The check is part of the version's identity: a new hash, superseding the old one.
+    assert v2.hash != v1.hash and v2.supersedes == v1.hash
     assert {version_iri("expand", 1), version_iri("expand", 2)} <= _subjects(backend)
     assert QuipuSkillStore(backend).history("expand") == [v1, v2]
 

@@ -62,7 +62,7 @@ from .skills import (
     SuccessCheck,
     Trial,
     _words,
-    content_hash,
+    hash_matches,
 )
 
 #: Every subject this module writes lives under this prefix.
@@ -531,7 +531,7 @@ def _version(props: Props, iri: str) -> Skill:
         check=check,
         retired_reason=_one(node, "retiredReason"),
     )
-    if content_hash(skill.code) != skill.hash:
+    if not hash_matches(skill):
         raise ValueError(f"{iri}: stored hash does not match its code")
     return skill
 
