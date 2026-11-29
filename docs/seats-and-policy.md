@@ -479,7 +479,7 @@ Game-host practice sets `NA_PRACTICE_SKILL` to the exported candidate JSON. The 
 validates its content hash at startup and pins that single version for every participating
 seat, allowing candidates and preserving surface/knob applicability. Missing, unreadable,
 malformed, hash-mismatched or retired files refuse startup. The practice brain uses the scripted
-fallback when the skill does not answer; it makes no model calls. Unset leaves normal play
+fallback when the skill does not answer; it makes no model calls. A candidate's `order()` effects go to the arm's command channel, and a candidate that orders refuses startup when no channel is configured. A candidate that defines `on_turn` is refused for now: the live service does not run `on_turn` yet, so its turn logic would go unexercised and the trial would judge something that never ran. Unset leaves normal play
 unchanged. `play-thinker.sh headless` starts and stops an owned practice orchestrator on port
 8000, with the inherited candidate environment; an occupied port refuses the run.
 

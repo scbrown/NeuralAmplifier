@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable
 from pathlib import Path
 
 from .skills import Skill, SkillStore, _skill_from_json, hash_matches
+
+_ORDER_CALL = re.compile(r"\border\s*\(")
 
 
 class PracticeSkillStore(SkillStore):
@@ -20,9 +23,16 @@ class PracticeSkillStore(SkillStore):
                 raise ValueError("stored hash does not match its content")
             if skill.status == "retired":
                 raise ValueError("retired skills cannot practice")
+            if skill.has_on_turn:
+                # The live service does not run on_turn yet (/turn carries no world view), so
+                # a candidate's turn logic would never run and the trial would judge a skill
+                # that was not exercised. Refuse it until on_turn is wired into play.
+                raise ValueError("on_turn is not run by game-host practice yet")
         except (OSError, ValueError, TypeError, KeyError) as exc:
             raise ValueError(f"NA_PRACTICE_SKILL={path}: {exc}") from exc
         self._versions[skill.name] = [skill]
+        #: Whether the candidate's code calls ``order(...)`` (conservative: any call site).
+        self.issues_orders = _ORDER_CALL.search(skill.code) is not None
 
     def retrieve(
         self,

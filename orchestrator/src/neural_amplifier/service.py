@@ -758,17 +758,20 @@ def create_app(
                 driver.store = seat_skills[fid]
     # Practice pins one exact version after normal seat-library wiring, so that wiring
     # cannot replace the candidate with an empty book or the shared commons.
+    practice_drivers: list[SkillBrain] = []
     if practice_store is not None:
         pinned_store = practice_store
 
         def practice_brain() -> SkillBrain:
-            return SkillBrain(
+            driver = SkillBrain(
                 pinned_store,
                 ScriptedBrain(),
                 practice=True,
                 queue=answer_queue,
                 policy=faction_policy,
             )
+            practice_drivers.append(driver)
+            return driver
 
         if router is not None:
             for fid in router.drivers:
@@ -1169,6 +1172,17 @@ def create_app(
     # ordering is an addition to a run and not a precondition for one.
     order_channel = OrderChannel(config.run.game_dir)
     app.state.orders = order_channel
+    # A practice candidate's order() effects go to the arm's game like any other order. A
+    # candidate that orders, in a run with no command channel, would be judged on effects that
+    # never reached the game, so that run refuses to start instead.
+    if practice_store is not None:
+        if not order_channel.available and practice_store.issues_orders:
+            raise ValueError(
+                "NA_PRACTICE_SKILL: the candidate issues orders but the command channel is "
+                f"unavailable ({order_channel.why_unavailable()})"
+            )
+        for driver in practice_drivers:
+            driver.orders = order_channel
 
     # The turn as a whole (turns.py). Fed from three places — the adapter's announcement, every
     # world view that arrives, and every outcome — so it stays true without anyone maintaining it.

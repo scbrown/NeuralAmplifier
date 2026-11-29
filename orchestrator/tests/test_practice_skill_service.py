@@ -260,3 +260,76 @@ def test_seated_sampler_authenticates_from_the_seat_token_file(seated_practice_s
     token3 = (run_dir / "seat-3" / "token").read_text(encoding="utf-8")
     other = _sample(result, {**env, "NA_PRACTICE_FACTION": "4", "NA_SEAT_TOKEN": token3})
     assert other.returncode != 0 and "403" in other.stderr
+
+
+def _candidate_file(tmp_path: Path, name: str, code: str) -> Path:
+    skill = SkillStore().save(name, "practice candidate", code)
+    path = tmp_path / f"{name}.json"
+    path.write_text(json.dumps(_skill_to_json(skill)))
+    return path
+
+
+ORDERING = (
+    "def on_decision(view):\n"
+    '    order("skip", view["faction_id"])\n'
+    '    return choose(view["action_space"][-1]["id"], "ordered")\n'
+)
+
+
+def test_an_on_turn_candidate_is_refused_because_practice_would_not_run_it(
+    candidate, tmp_path, monkeypatch
+):
+    code = (
+        "def on_turn(view):\n    return None\n\n"
+        'def on_decision(view):\n    return choose(view["action_space"][-1]["id"], "x")\n'
+    )
+    monkeypatch.setenv("NA_PRACTICE_SKILL", str(_candidate_file(tmp_path, "turn_logic", code)))
+    with pytest.raises(ValueError, match="on_turn is not run by game-host practice"):
+        create_app(brain=ScriptedBrain())
+
+
+def test_an_ordering_candidate_without_a_command_channel_refuses_startup(
+    candidate, tmp_path, monkeypatch
+):
+    monkeypatch.delenv("NA_GAME_DIR", raising=False)
+    monkeypatch.setenv("NA_PRACTICE_SKILL", str(_candidate_file(tmp_path, "orderer", ORDERING)))
+    with pytest.raises(ValueError, match="command channel is unavailable"):
+        create_app(brain=ScriptedBrain())
+
+
+@pytest.mark.parametrize("seated", [False, True])
+def test_an_ordering_candidate_issues_its_order_to_the_game(
+    candidate, tmp_path, monkeypatch, seated
+):
+    game = tmp_path / "game"
+    game.mkdir()
+    monkeypatch.setenv("NA_GAME_DIR", str(game))
+    monkeypatch.setenv("NA_PRACTICE_SKILL", str(_candidate_file(tmp_path, "orderer", ORDERING)))
+    seen: list[str] = []
+    stop = threading.Event()
+
+    def adapter() -> None:  # stands in for the game's command channel
+        while not stop.is_set():
+            cmd = game / "na-command"
+            if cmd.exists():
+                seen.append(cmd.read_text(encoding="utf-8").strip())
+                cmd.unlink()
+                (game / "na-command-result").write_text(json.dumps({"ok": True}))
+            stop.wait(0.02)
+
+    thread = threading.Thread(target=adapter, daemon=True)
+    thread.start()
+    brain = (
+        SeatRouter({3: Seat(3, "player", "scripted"), 4: Seat(4, "other", "scripted")})
+        if seated
+        else ScriptedBrain()
+    )
+    try:
+        client = TestClient(create_app(brain=brain))
+        response = client.post("/decide", json=view())
+        assert response.status_code == 200, response.text
+        assert "ordered" in response.text
+    finally:
+        stop.set()
+        thread.join(timeout=5)
+    assert seen == ["skip 3"]
