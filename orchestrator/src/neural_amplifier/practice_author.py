@@ -27,7 +27,7 @@ from typing import Any
 from .brain import BrainError
 from .metrics import VOCABULARY
 from .practice import AuthorHalted, Draft, Goal, RoundFeedback
-from .skills import COMPARATORS
+from .queued import COMPARATORS
 from .spend import SPEND_CEILING, SpendLedger
 
 #: The default practice author model when ``NA_BRAIN_MODEL`` is unset: the cheap one.
