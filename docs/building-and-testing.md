@@ -183,5 +183,5 @@ world views replay through a changed orchestrator with no game (`just replay`), 
 the fixture source for the layers below.
 
 Game-free practice integration checks can be run with `just practice-check`. This focused
-lane covers candidate startup, HTTP decisions, exact fixture metric sampling and game-host
+lane covers candidate startup, HTTP decisions, direct engine-command fixture metric sampling and game-host
 trial judging with a stubbed process; it starts neither Wine nor a model.
