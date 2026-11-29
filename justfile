@@ -436,4 +436,4 @@ jev-ranking:
 
 # Focused, game-free practice integration checks.
 practice-check:
-    cd orchestrator && uv run pytest -q tests/test_practice_author_game.py tests/test_practice_skill_service.py tests/test_skill_service.py
+    cd orchestrator && uv run pytest -q tests/test_practice_author_game.py tests/test_practice_skill_service.py tests/test_practice_observed.py tests/test_skill_service.py

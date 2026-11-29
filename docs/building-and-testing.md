@@ -185,3 +185,11 @@ the fixture source for the layers below.
 Game-free practice integration checks can be run with `just practice-check`. This focused
 lane covers candidate startup, HTTP decisions, direct engine-command fixture metric sampling and game-host
 trial judging with a stubbed process; it starts neither Wine nor a model.
+
+Practice decision logs retain the existing summary line and add bounded action views
+(surface plus at most 12 actions, strings clipped to 60 characters). The fixture harness
+emits these as optional `decision` JSON lines. Game-host trial reports retain up to three
+control views per surface and seed, and candidate action labels. The author sees deduplicated
+control examples under a 2,500-character cap, plus counted candidate choices and metric deltas
+against control. Older logs produce no examples and still parse. The game-free orchestrator
+suite tests this feedback path, including the bounds and legacy report serialization.

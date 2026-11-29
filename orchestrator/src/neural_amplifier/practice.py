@@ -174,10 +174,15 @@ class TrialReport:
     control_values: tuple[float, ...] = ()
     control_spread: float | None = None
     rng_seed: int | None = None
+    control_examples: tuple[dict[str, Any], ...] = ()
+    chosen_actions: tuple[tuple[str, str], ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["seed"] = {"fixture": self.seed.fixture, "label": self.seed.label}
+        for key in ("control_examples", "chosen_actions"):
+            if not data[key]:
+                del data[key]
         return data
 
 

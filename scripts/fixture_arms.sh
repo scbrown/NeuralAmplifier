@@ -149,7 +149,7 @@ for arm in "$@"; do
   if [ "${NA_PRACTICE_SKILL+x}" ]; then
     # Stop producers before reading the complete arm evidence.
     cleanup_owned
-    python3 "$NA/scripts/practice-decisions.py" "$G/na-practice-decisions.jsonl"
+    python3 "$NA/scripts/practice-decisions.py" "$G/na-practice-decisions.jsonl" --views
   fi
 done
 cleanup_owned
