@@ -99,7 +99,13 @@ for arm in "$@"; do
   ready=false
   for ((attempt=0; attempt<${FIXTURE_READY_ATTEMPTS:-90}; attempt++)); do
     kill -0 "$game_pid" 2>/dev/null || { echo "game launcher exited before readiness" >&2; exit 1; }
-    if command_result game-state; then ready=true; break; fi
+    # Ready means the fixture itself is loaded at its own turn, not just that the channel
+    # answers: it answers at the menu and on the autoload's placeholder world first.
+    if command_result game-state \
+      && python3 "$NA/scripts/fixture-runtime.py" loaded "$G/na-command-result" "$start_turn"; then
+      ready=true; break
+    fi
+    sleep "${FIXTURE_READY_DELAY:-1}"
   done
   "$ready" || { echo "game did not become ready" >&2; exit 1; }
   # No auto-turn and no driver yet: capture the fixture before anything can end a turn.

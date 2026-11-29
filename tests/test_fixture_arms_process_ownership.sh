@@ -27,13 +27,22 @@ def stop(*_):
     sys.exit(0)
 signal.signal(signal.SIGTERM, stop)
 turn = 42
+answers = 0
 while True:
     command = play / 'na-command'
     if command.exists():
+        name = command.read_text().split(' ', 1)[0]
         command.unlink()
+        answers += 1
         if (play / 'driver-started').exists(): turn += 1
+        # Like the real game: the channel answers at the menu and on the autoload's placeholder
+        # world (turn 0, halted) before the fixture itself is in.
+        loading = answers <= 3
+        result = {'command': name, 'ok': True, 'turn': 0 if loading else turn,
+                  'halted': 1 if loading else 0,
+                  'detail': ('halted=1 turn=0' if loading else f'halted=0 turn={turn}') + ' pod=1'}
         temp = play / 'result.tmp'
-        temp.write_text(json.dumps({'turn':turn, 'detail':'pod=1'}))
+        temp.write_text(json.dumps(result))
         temp.replace(play / 'na-command-result')
     time.sleep(.005)
 PY
