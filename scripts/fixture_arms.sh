@@ -137,6 +137,11 @@ for arm in "$@"; do
     done
     "$advanced" || { echo "fixture turn did not advance" >&2; exit 1; }
   done
+  if [ "${NA_PRACTICE_SKILL+x}" ]; then
+    # Stop producers before reading the complete arm evidence.
+    cleanup_owned
+    python3 "$NA/scripts/practice-decisions.py" "$G/na-practice-decisions.jsonl"
+  fi
 done
 cleanup_owned
 trap - EXIT

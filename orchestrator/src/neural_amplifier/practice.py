@@ -169,6 +169,8 @@ class TrialReport:
     deltas: dict[str, float] = field(default_factory=dict)
     control_observed: float | None = None
     control_margin: float | None = None
+    control_values: tuple[float, ...] = ()
+    control_spread: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         data = asdict(self)

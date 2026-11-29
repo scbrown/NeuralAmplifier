@@ -47,7 +47,7 @@ from .orchestrator import Orchestrator
 from .orders import OrderChannel, build_command
 from .outcomes import EngineOutcome, OutcomeStore
 from .pending import NotClaimable, Pending
-from .practice_skill import PracticeSkillStore
+from .practice_skill import PracticeBrain, PracticeSkillStore
 from .queued import Comparator, Predicate, QueuedAnswer, QueueError, QueueStore
 from .replay import WorldViewStore
 from .seats import SEAT_HEADER, SeatRouter, SeatTokens, seat_entities
@@ -761,7 +761,7 @@ def create_app(
         pinned_store = practice_store
 
         def practice_brain() -> SkillBrain:
-            return SkillBrain(
+            return PracticeBrain(
                 pinned_store,
                 ScriptedBrain(),
                 practice=True,
@@ -1265,10 +1265,24 @@ def create_app(
             latest_view[world_view.faction_id] = world_view
             posted_factions.add(world_view.faction_id)
         live.raised(world_view)
+        practice_driver = (
+            router.driver_for(world_view) if router is not None else orchestrator.brain
+        )
+        if isinstance(practice_driver, PracticeBrain):
+            practice_driver.proposals.clear()
+            practice_driver.answered = False
         try:
             result = orchestrator.decide(world_view)
         finally:
             live.settled()
+        practice_decisions = os.environ.get("NA_PRACTICE_DECISIONS")
+        if (
+            practice_store is not None
+            and practice_decisions
+            and str(world_view.faction_id) == os.environ.get("NA_PRACTICE_FACTION")
+            and isinstance(practice_driver, PracticeBrain)
+        ):
+            practice_driver.record(practice_decisions, world_view)
         turn_store.note_answered(world_view)
         # Report back to whoever answered this, if anyone did. The agent asked for one thing;
         # validation and the policy guard sit between that and what ran, and an agent told its

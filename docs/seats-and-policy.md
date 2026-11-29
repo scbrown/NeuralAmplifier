@@ -476,10 +476,10 @@ engine-stated immediate effects of the accepted actions; the horizon itself need
 is the game-host runner's job.
 
 With `relative: true`, the check judges the last minus first metric value against its target.
-Relative checks begin at zero change. The game-host runner caches one passthrough control per
-fixture/arm seed for the loop. A pass must both meet the target and strictly beat that control
+Relative checks begin at zero change. The game-host runner caches two passthrough controls per
+fixture/arm seed for the loop. A pass must both meet the target and strictly beat both controls
 in the check's direction at the same sample index (using deltas for relative checks). Ties fail
-at the `control` gate; feedback includes the control value and signed improvement margin.
+at the `control` gate; feedback includes both control values, their spread, the stronger control value (maximum for `at_least`, minimum for `at_most`), and signed improvement margin. `controls=1` is available for tests. All controls and the candidate must sample identical turns.
 The offline runner still judges immediate engine-stated effects without a control arm.
 
 Fixture arms poll readiness with auto-turn disabled (ready means `game-state` reports the fixture's own start turn and the game not halted: the command channel already answers at the menu and on the autoload's placeholder world, whose faction-metrics are not the fixture's), sample the fixture's start turn before
@@ -496,6 +496,14 @@ malformed, hash-mismatched or retired files refuse startup. The practice brain u
 fallback when the skill does not answer; it makes no model calls. Two kinds of candidate are refused for now, because a trial would judge effects that never reached play: one that defines `on_turn` (the live service does not run it yet), and one that calls `order()` (it would run inside `on_decision`, while the adapter runs no commands until the decision is answered; see [turn-scoped play](turn-scoped-play.md) §4). Unset leaves normal play
 unchanged. `play-thinker.sh headless` starts and stops an owned practice orchestrator on port
 8000, with the inherited candidate environment; an occupied port refuses the run.
+Each practice arm freshly truncates `na-practice-decisions.jsonl` in its play directory.
+For the practice faction it records the surface, proposed action ID and whether the final
+validated orders kept it; scripted fallback decisions are marked as fallthroughs.
+Before finishing, the harness prints `decisions answered=<n> fell_through=<m>
+chosen=<action_id,...> outcomes=<accepted|refused,...>` for each practice arm.
+The runner requires this evidence and fills `TrialReport.orders`; a missing or malformed
+line is a host error. Passthrough controls must answer zero decisions. Non-practice arms
+write no practice file and print no decisions line.
 
 `fixture_arms.sh` samples the read-only Thinker command
 `faction-metrics $NA_PRACTICE_FACTION` in practice arms. Set `NA_PRACTICE_FACTION=<0..7>`;

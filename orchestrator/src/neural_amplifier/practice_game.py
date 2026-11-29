@@ -27,11 +27,12 @@ import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
 from .metrics import VOCABULARY
 from .practice import (
     CheckVerdict,
+    OrderOutcome,
     Refusal,
     Seed,
     TrialReport,
@@ -83,6 +84,37 @@ def parse_arms(stdout: str, *, include_turn: bool = False) -> dict[str, list[dic
     return arms
 
 
+def parse_decisions(stdout: str, label: str) -> tuple[tuple[OrderOutcome, ...], int]:
+    """Read the arm's required decision evidence; malformed evidence is a host failure."""
+    current = None
+    summaries = []
+    for line in stdout.splitlines():
+        arm = _ARM.match(line)
+        if arm:
+            current = arm.group(1)
+        elif current == label and line.strip().startswith("decisions "):
+            summaries.append(line.strip())
+    if len(summaries) != 1:
+        raise ValueError("practice arm requires exactly one decisions line")
+    match = re.fullmatch(
+        r"decisions answered=(\d+) fell_through=(\d+) chosen=(\S*) outcomes=(\S*)",
+        summaries[0],
+    )
+    if match is None:
+        raise ValueError("malformed practice decisions line")
+    answered, fell_through = int(match[1]), int(match[2])
+    chosen = match[3].split(",") if match[3] else []
+    outcomes = match[4].split(",") if match[4] else []
+    if len(chosen) != answered or len(outcomes) != answered:
+        raise ValueError("practice decision counts do not match choices")
+    if any(outcome not in {"accepted", "refused"} for outcome in outcomes):
+        raise ValueError("invalid practice decision outcome")
+    return tuple(
+        OrderOutcome("choose", action, cast(Literal["accepted", "refused"], outcome))
+        for action, outcome in zip(chosen, outcomes, strict=True)
+    ), fell_through
+
+
 class GameHostTrialRunner:
     """Runs one arm of ``fixture_arms.sh`` per trial and judges the skill's check on its stats."""
 
@@ -93,6 +125,7 @@ class GameHostTrialRunner:
         arms: Mapping[str, str] | None = None,
         *,
         enabled: bool = False,
+        controls: int = 2,
         script: str | Path = FIXTURE_ARMS,
         env: Mapping[str, str] | None = None,
         timeout: float = 3600.0,
@@ -105,6 +138,9 @@ class GameHostTrialRunner:
             )
         if isinstance(turns, bool) or not isinstance(turns, int) or turns < 1:
             raise ValueError(f"turns must be a whole number >= 1, not {turns!r}")
+        if isinstance(controls, bool) or not isinstance(controls, int) or controls not in (1, 2):
+            raise ValueError("controls must be 1 or 2")
+        self.control_count = controls
         self.play_dir = Path(play_dir)
         self.turns = turns
         self.arms = dict(arms or {})
@@ -119,7 +155,8 @@ class GameHostTrialRunner:
             and not (Path(entry).parent / "pyvenv.cfg").is_file()
             and Path(entry).parent.name not in {".venv", "venv"}
         )
-        self.controls: dict[Seed, tuple[list[dict[str, float]], dict[str, str] | None]] = {}
+        self.controls: dict[Seed, list[tuple[list[dict[str, float]], dict[str, str] | None]]] = {}
+        self.evidence: dict[Seed, tuple[tuple[OrderOutcome, ...], int]] = {}
         self.timeout = timeout
         self.run_process: Run = run or _run
 
@@ -145,7 +182,10 @@ class GameHostTrialRunner:
                 done = self.run_process(self.argv(seed), env, self.timeout)
             except (OSError, subprocess.TimeoutExpired) as exc:
                 return [], {"failure": "host", "detail": str(exc)}
-        return self._rows(seed, done.returncode, done.stdout or "", done.stderr or "")
+        rows, error = self._rows(seed, done.returncode, done.stdout or "", done.stderr or "")
+        if error is None and skill.name == "practice_control" and self.evidence[seed][0]:
+            error = {"failure": "host", "detail": "passthrough control answered decisions"}
+        return rows, error
 
     def _rows(
         self, seed: Seed, returncode: int, stdout: str, stderr: str
@@ -174,6 +214,11 @@ class GameHostTrialRunner:
                 b.get("turn", -1) <= a.get("turn", -1) for a, b in zip(rows, rows[1:], strict=False)
             ):
                 detail = "arm sample turns did not strictly advance"
+        if detail is None:
+            try:
+                self.evidence[seed] = parse_decisions(stdout, seed.label)
+            except ValueError as exc:
+                detail = str(exc)
         return rows, None if detail is None else {"failure": "host", "detail": detail}
 
     def run(self, skill: Skill, seed: Seed) -> TrialReport:
@@ -188,14 +233,19 @@ class GameHostTrialRunner:
                 surfaces=(),
                 params={},
             )
-            self.controls[seed] = self._collect(passthrough, seed)
-        control, error = self.controls[seed]
-        if error is not None:
-            return TrialReport(seed, "fail", script_error={**error, "arm": "control"})
+            self.controls[seed] = [
+                self._collect(passthrough, seed) for _ in range(self.control_count)
+            ]
+        for _, error in self.controls[seed]:
+            if error is not None:
+                return TrialReport(seed, "fail", script_error={**error, "arm": "control"})
+        control = [rows for rows, _ in self.controls[seed]]
         rows, error = self._collect(skill, seed)
         if error is not None:
             return TrialReport(seed, "fail", script_error=error)
-        return self._judge(skill, seed, rows, control)
+        report = self._judge(skill, seed, rows, control)
+        orders, _ = self.evidence[seed]
+        return replace(report, orders=orders, fell_through=not orders)
 
     def judge(
         self, skill: Skill, seed: Seed, returncode: int, stdout: str, stderr: str = ""
@@ -204,31 +254,34 @@ class GameHostTrialRunner:
         rows, error = self._rows(seed, returncode, stdout, stderr)
         if error is not None:
             return TrialReport(seed, "fail", script_error=error)
-        control, error = self.controls.get(
-            seed, ([], {"failure": "host", "detail": "no control arm"})
-        )
-        if error is not None:
-            return TrialReport(seed, "fail", script_error=error)
-        return self._judge(skill, seed, rows, control)
+        cached = self.controls.get(seed)
+        if not cached:
+            return TrialReport(
+                seed, "fail", script_error={"failure": "host", "detail": "no control arm"}
+            )
+        for _, error in cached:
+            if error is not None:
+                return TrialReport(seed, "fail", script_error=error)
+        control = [rows for rows, _ in cached]
+        report = self._judge(skill, seed, rows, control)
+        orders, _ = self.evidence[seed]
+        return replace(report, orders=orders, fell_through=not orders)
 
     def _judge(
         self,
         skill: Skill,
         seed: Seed,
         rows: list[dict[str, float]],
-        control: list[dict[str, float]],
+        controls: list[list[dict[str, float]]],
     ) -> TrialReport:
         turns = [r.get("turn") for r in rows]
-        if not control or [c.get("turn") for c in control[: len(rows)]] != turns:
-            # Compared turn for turn: a candidate whose samples skip a turn the control's do not
-            # would count extra turns of natural growth as the skill's effect.
+        if not controls or any([c.get("turn") for c in control] != turns for control in controls):
             return TrialReport(
                 seed,
                 "fail",
                 script_error={
                     "failure": "host",
-                    "detail": "candidate and control sampled different turns "
-                    f"({turns} vs {[c.get('turn') for c in control[: len(rows)]]})",
+                    "detail": "candidate and controls sampled different turns",
                 },
             )
         if skill.check is None:
@@ -242,13 +295,28 @@ class GameHostTrialRunner:
             if not skill.check.relative
             else {k: last[k] - first[k] for k in last if k in first}
         )
-        control_first, control_last = control[0], control[len(rows) - 1]
-        control_measurements = (
-            control_last
-            if not skill.check.relative
-            else {k: control_last[k] - control_first[k] for k in control_last if k in control_first}
-        )
-        _, control_observed, _ = skill.check.judge(control_measurements)
+        control_values = []
+        for control in controls:
+            control_first, control_last = control[0], control[-1]
+            values = (
+                control_last
+                if not skill.check.relative
+                else {
+                    k: control_last[k] - control_first[k]
+                    for k in control_last
+                    if k in control_first
+                }
+            )
+            _, value, _ = skill.check.judge(values)
+            if value is None:
+                return TrialReport(
+                    seed,
+                    "fail",
+                    script_error={"failure": "host", "detail": "check metric missing from control"},
+                )
+            control_values.append(value)
+        control_observed = (max if skill.check.comparator == "at_least" else min)(control_values)
+        control_spread = max(control_values) - min(control_values)
         ok, observed, detail = skill.check.judge(measurements)
         if observed is None or control_observed is None:
             return TrialReport(
@@ -272,6 +340,8 @@ class GameHostTrialRunner:
                             "relative": skill.check.relative,
                             "candidate": observed,
                             "control": control_observed,
+                            "control_values": control_values,
+                            "control_spread": control_spread,
                             "margin": margin,
                             "sample_index": len(rows) - 1,
                             "reason": "candidate must strictly beat the passthrough control",
@@ -293,6 +363,8 @@ class GameHostTrialRunner:
             refusals=refusals,
             control_observed=control_observed,
             control_margin=margin,
+            control_values=tuple(control_values),
+            control_spread=control_spread,
             check=verdict,
             baseline=baseline,
             deltas=deltas,

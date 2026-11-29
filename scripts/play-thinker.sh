@@ -651,6 +651,8 @@ if [ "${NA_PRACTICE_SKILL+x}" = x ]; then
     if curl -sS --max-time 1 http://127.0.0.1:8000/health >/dev/null 2>&1; then
         die "practice requires its own orchestrator; port 8000 is already occupied"
     fi
+    export NA_PRACTICE_DECISIONS="$PLAY_DIR/na-practice-decisions.jsonl"
+    : > "$NA_PRACTICE_DECISIONS"
     practice_log="$(mktemp)"
     (cd "$REPO_ROOT/orchestrator" && exec uv run --extra skills neural-amplifier serve) >"$practice_log" 2>&1 &
     practice_pid=$!

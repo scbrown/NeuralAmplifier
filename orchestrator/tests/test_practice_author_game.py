@@ -136,6 +136,7 @@ def test_parse_draft_reads_fenced_or_bare_json_and_refuses_prose() -> None:
 ARMS_OUT = """=== ARM paid start_turn=42   setup: none
     turn=42   pod=1         wp=0         spent=0   built=0   enroute=1    mode=a  ut=3 energy_reserves=42 base_count=2
     turn=43   pod=None      wp=2         spent=33  built=1   enroute=0    mode=b  ut=4 energy_reserves=43 base_count=3
+    decisions answered=1 fell_through=0 chosen=tech:2 outcomes=accepted
 === done
 """
 
@@ -155,6 +156,10 @@ class StubProcess:
         if skill["name"] == "practice_control":
             stdout = stdout.replace("energy_reserves=43", "energy_reserves=42").replace(
                 "base_count=3", "base_count=2"
+            )
+            stdout = stdout.replace(
+                "decisions answered=1 fell_through=0 chosen=tech:2 outcomes=accepted",
+                "decisions answered=0 fell_through=2 chosen= outcomes=",
             )
         return subprocess.CompletedProcess(list(argv), self.returncode, stdout, "boom")
 
@@ -188,7 +193,7 @@ def test_the_argv_is_one_fixture_arms_invocation(tmp_path) -> None:
     report = runner.run(_skill(built), Seed("m1_turn40", "paid"))
     assert report.verdict == "pass" and report.deltas["base_count"] == 1
     assert stub.seen[0][0][-1] == "paid:set focus.fight=1"
-    assert stub.seen[1][1]["skill"] == "expand_when_paid"
+    assert stub.seen[2][1]["skill"] == "expand_when_paid"
 
 
 def test_parse_arms_reads_numeric_pairs_per_arm() -> None:
@@ -202,12 +207,14 @@ def test_parse_arms_reads_numeric_pairs_per_arm() -> None:
 def test_judge_applies_the_baseline_and_reads_the_last_turn(tmp_path) -> None:
     runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True, run=StubProcess())
     seed = Seed("m1_turn40", "paid")
-    runner.controls[seed] = (
-        parse_arms(ARMS_OUT.replace("energy_reserves=43", "energy_reserves=42"), include_turn=True)[
-            seed.label
-        ],
-        None,
-    )
+    runner.controls[seed] = [
+        (
+            parse_arms(
+                ARMS_OUT.replace("energy_reserves=43", "energy_reserves=42"), include_turn=True
+            )[seed.label],
+            None,
+        )
+    ]
     # Engine-reported reserves rise from 42 to 43.
     met_after = _skill(
         {"metric": "energy_reserves", "comparator": "at_least", "target": 43, "horizon_turns": 2}
@@ -252,7 +259,7 @@ def test_control_requires_strict_improvement(
         }
     )
     control_out = ARMS_OUT.replace("energy_reserves=43", f"energy_reserves={control}")
-    runner.controls[seed] = (parse_arms(control_out, include_turn=True)["paid"], None)
+    runner.controls[seed] = [(parse_arms(control_out, include_turn=True)["paid"], None)]
     report = runner.judge(
         skill, seed, 0, ARMS_OUT.replace("energy_reserves=43", f"energy_reserves={candidate}")
     )
@@ -282,6 +289,7 @@ def test_relative_game_check_uses_deltas_and_caches_control(tmp_path):
         assert report.check.observed == 1 and report.control_observed == 0
         assert report.baseline.observed == 0 and not report.baseline.passed
     assert [env["skill"] for _, env in stub.seen] == [
+        "practice_control",
         "practice_control",
         "expand_when_paid",
         "expand_when_paid",
@@ -327,6 +335,7 @@ THREE_TURNS = """=== ARM paid start_turn=42   setup: none
     turn=42 energy_reserves=40
     turn=43 energy_reserves=41
     turn=44 energy_reserves=42
+    decisions answered=1 fell_through=0 chosen=tech:2 outcomes=accepted
 === done
 """
 
@@ -336,10 +345,10 @@ def test_a_candidate_that_skipped_a_turn_is_not_compared_with_the_control(tmp_pa
     # reach turn 45; compared by index it would "beat" the control by a turn of free growth.
     runner = GameHostTrialRunner(tmp_path, turns=3, enabled=True, run=StubProcess())
     seed = Seed("fixture", "paid")
-    runner.controls[seed] = (parse_arms(THREE_TURNS, include_turn=True)["paid"], None)
+    runner.controls[seed] = [(parse_arms(THREE_TURNS, include_turn=True)["paid"], None)]
     skipped = THREE_TURNS.replace(
-        "turn=43 energy_reserves=41", "turn=44 energy_reserves=42"
-    ).replace("turn=44 energy_reserves=42\n=== done", "turn=45 energy_reserves=43\n=== done")
+        "turn=44 energy_reserves=42", "turn=45 energy_reserves=43"
+    ).replace("turn=43 energy_reserves=41", "turn=44 energy_reserves=42")
     check = {
         "metric": "energy_reserves",
         "comparator": "at_least",
@@ -374,3 +383,78 @@ def test_an_absolute_check_keeps_the_hash_it_had_before_relative_existed():
     assert content_hash(code, relative) != content_hash(
         code, SuccessCheck("labs_output", "at_least", 1, 6)
     )
+
+
+def test_decision_evidence_and_missing_line(tmp_path):
+    from neural_amplifier.practice_game import parse_decisions
+
+    output = ARMS_OUT.replace(
+        "answered=1 fell_through=0 chosen=tech:2 outcomes=accepted",
+        "answered=2 fell_through=3 chosen=tech:2,tech:1 outcomes=accepted,refused",
+    )
+    orders, fallen = parse_decisions(output, "paid")
+    assert fallen == 3
+    assert [(o.kind, o.what, o.outcome) for o in orders] == [
+        ("choose", "tech:2", "accepted"),
+        ("choose", "tech:1", "refused"),
+    ]
+    runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True)
+    _, error = runner._rows(Seed("fixture", "paid"), 0, ARMS_OUT.split("    decisions")[0], "")
+    assert error["failure"] == "host" and "decisions line" in error["detail"]
+
+
+@pytest.mark.parametrize(
+    "comparator,values,candidate,expected",
+    [
+        ("at_least", [43, 45], 44, 45),
+        ("at_most", [41, 39], 40, 39),
+    ],
+)
+def test_candidate_must_beat_both_controls(tmp_path, comparator, values, candidate, expected):
+    runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True)
+    seed = Seed("fixture", "paid")
+    runner.controls[seed] = [
+        (
+            parse_arms(
+                ARMS_OUT.replace("energy_reserves=43", f"energy_reserves={v}"), include_turn=True
+            )["paid"],
+            None,
+        )
+        for v in values
+    ]
+    skill = _skill(
+        {
+            "metric": "energy_reserves",
+            "comparator": comparator,
+            "target": candidate,
+            "horizon_turns": 2,
+        }
+    )
+    report = runner.judge(
+        skill, seed, 0, ARMS_OUT.replace("energy_reserves=43", f"energy_reserves={candidate}")
+    )
+    assert report.verdict == "fail" and report.control_margin == -1
+    assert report.control_observed == expected
+    assert report.control_values == tuple(values) and report.control_spread == 2
+    detail = json.loads(report.refusals[0].detail)
+    assert detail["control_values"] == values and detail["control_spread"] == 2
+    assert report.orders[0].what == "tech:2"
+
+
+def test_two_controls_must_sample_the_same_turns(tmp_path):
+    runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True)
+    seed = Seed("fixture", "paid")
+    runner.controls[seed] = [
+        (parse_arms(out, include_turn=True)["paid"], None)
+        for out in [ARMS_OUT, ARMS_OUT.replace("turn=43", "turn=44")]
+    ]
+    report = runner.judge(_skill(CHECK), seed, 0, ARMS_OUT)
+    assert report.script_error["failure"] == "host"
+    assert "different turns" in report.script_error["detail"]
+
+
+def test_one_control_can_be_requested(tmp_path):
+    stub = StubProcess()
+    runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True, controls=1, run=stub)
+    runner.run(_skill(CHECK), Seed("fixture", "paid"))
+    assert len(stub.seen) == 2
