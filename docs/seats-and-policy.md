@@ -465,7 +465,7 @@ out before it is offered. `on_turn` sets policy through the `faction_policy` reg
 refused knob fails the whole run closed with none of its effects applied.
 
 Each version may also carry its success check — metric (a `metrics.py` name only), comparator,
-target, `horizon_turns` — validated at save; a skill the practice loop authors is refused
+target, `horizon_turns`, and optional `relative` (default false) — validated at save; a skill the practice loop authors is refused
 without one. `orchestrator/src/neural_amplifier/practice.py` is the loop of §5.2: an `Author`
 and a `TrialRunner` protocol, every seed trialled each round, script errors, refusals
 (validation, guard, order gate), order outcomes and the check verdict fed back as structured
@@ -474,6 +474,20 @@ recorded). Its `OfflineTrialRunner` trials over the captured world views with no
 is a fixture crossed with a variant label — and judges the check on the board after the
 engine-stated immediate effects of the accepted actions; the horizon itself needs a game, which
 is the game-host runner's job.
+
+With `relative: true`, the check judges the last minus first metric value against its target.
+Relative checks begin at zero change. The game-host runner caches one passthrough control per
+fixture/arm seed for the loop. A pass must both meet the target and strictly beat that control
+in the check's direction at the same sample index (using deltas for relative checks). Ties fail
+at the `control` gate; feedback includes the control value and signed improvement margin.
+The offline runner still judges immediate engine-stated effects without a control arm.
+
+Fixture arms poll readiness with auto-turn disabled, sample the fixture's start turn before
+starting the driver, then sample advancing turns. Missing start-turn metadata, a mismatched
+baseline, missing metrics, empty controls and short runs are host errors. The runner strips
+virtual-environment paths before launching the system-Python harness. Cleanup stops the arm's
+Wine server and process groups; an already-running game in the play directory or Wine prefix
+refuses startup.
 
 Game-host practice sets `NA_PRACTICE_SKILL` to the exported candidate JSON. The service
 validates its content hash at startup and pins that single version for every participating

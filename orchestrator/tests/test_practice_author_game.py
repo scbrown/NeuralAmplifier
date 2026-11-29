@@ -133,7 +133,7 @@ def test_parse_draft_reads_fenced_or_bare_json_and_refuses_prose() -> None:
 # The game-host runner
 # --------------------------------------------------------------------------------------------
 
-ARMS_OUT = """=== ARM paid   setup: none
+ARMS_OUT = """=== ARM paid start_turn=42   setup: none
     turn=42   pod=1         wp=0         spent=0   built=0   enroute=1    mode=a  ut=3 energy_reserves=42 base_count=2
     turn=43   pod=None      wp=2         spent=33  built=1   enroute=0    mode=b  ut=4 energy_reserves=43 base_count=3
 === done
@@ -151,7 +151,12 @@ class StubProcess:
     ) -> subprocess.CompletedProcess[str]:
         skill = json.loads(Path(env["NA_PRACTICE_SKILL"]).read_text(encoding="utf-8"))
         self.seen.append((list(argv), {"skill": skill["name"]}))
-        return subprocess.CompletedProcess(list(argv), self.returncode, self.stdout, "boom")
+        stdout = self.stdout
+        if skill["name"] == "practice_control":
+            stdout = stdout.replace("energy_reserves=43", "energy_reserves=42").replace(
+                "base_count=3", "base_count=2"
+            )
+        return subprocess.CompletedProcess(list(argv), self.returncode, stdout, "boom")
 
 
 def _skill(check: dict):  # noqa: ANN202
@@ -183,7 +188,7 @@ def test_the_argv_is_one_fixture_arms_invocation(tmp_path) -> None:
     report = runner.run(_skill(built), Seed("m1_turn40", "paid"))
     assert report.verdict == "pass" and report.deltas["base_count"] == 1
     assert stub.seen[0][0][-1] == "paid:set focus.fight=1"
-    assert stub.seen[0][1]["skill"] == "expand_when_paid"
+    assert stub.seen[1][1]["skill"] == "expand_when_paid"
 
 
 def test_parse_arms_reads_numeric_pairs_per_arm() -> None:
@@ -195,8 +200,12 @@ def test_parse_arms_reads_numeric_pairs_per_arm() -> None:
 
 
 def test_judge_applies_the_baseline_and_reads_the_last_turn(tmp_path) -> None:
-    runner = GameHostTrialRunner(tmp_path, enabled=True, run=StubProcess())
+    runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True, run=StubProcess())
     seed = Seed("m1_turn40", "paid")
+    runner.controls[seed] = (
+        parse_arms(ARMS_OUT.replace("energy_reserves=43", "energy_reserves=42"))[seed.label],
+        None,
+    )
     # Engine-reported reserves rise from 42 to 43.
     met_after = _skill(
         {"metric": "energy_reserves", "comparator": "at_least", "target": 43, "horizon_turns": 2}
@@ -214,3 +223,99 @@ def test_judge_applies_the_baseline_and_reads_the_last_turn(tmp_path) -> None:
     assert crashed.script_error is not None and "exited 3" in crashed.script_error["detail"]
     silent = runner.judge(met_after, Seed("m1_turn40", "other"), 0, ARMS_OUT)
     assert silent.script_error is not None and "no turns" in silent.script_error["detail"]
+
+
+@pytest.mark.parametrize(
+    ("comparator", "candidate", "control", "passed", "margin"),
+    [
+        ("at_least", 45, 44, True, 1),
+        ("at_least", 44, 44, False, 0),
+        ("at_least", 43, 44, False, -1),
+        ("at_most", 39, 40, True, 1),
+        ("at_most", 40, 40, False, 0),
+        ("at_most", 41, 40, False, -1),
+    ],
+)
+def test_control_requires_strict_improvement(
+    tmp_path, comparator, candidate, control, passed, margin
+):
+    runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True, run=StubProcess())
+    seed = Seed("fixture", "paid")
+    skill = _skill(
+        {
+            "metric": "energy_reserves",
+            "comparator": comparator,
+            "target": 43 if comparator == "at_least" else 41,
+            "horizon_turns": 2,
+        }
+    )
+    control_out = ARMS_OUT.replace("energy_reserves=43", f"energy_reserves={control}")
+    runner.controls[seed] = (parse_arms(control_out)["paid"], None)
+    report = runner.judge(
+        skill, seed, 0, ARMS_OUT.replace("energy_reserves=43", f"energy_reserves={candidate}")
+    )
+    assert (report.verdict == "pass") is passed
+    assert report.control_observed == control and report.control_margin == margin
+    if not passed:
+        assert report.refusals[0].stage == "control"
+        assert json.loads(report.refusals[0].detail)["margin"] == margin
+
+
+def test_relative_game_check_uses_deltas_and_caches_control(tmp_path):
+    stub = StubProcess()
+    runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True, run=stub)
+    skill = _skill(
+        {
+            "metric": "energy_reserves",
+            "comparator": "at_least",
+            "target": 1,
+            "horizon_turns": 2,
+            "relative": True,
+        }
+    )
+    seed = Seed("fixture", "paid")
+    for _ in range(2):
+        report = runner.run(skill, seed)
+        assert report.verdict == "pass"
+        assert report.check.observed == 1 and report.control_observed == 0
+        assert report.baseline.observed == 0 and not report.baseline.passed
+    assert [env["skill"] for _, env in stub.seen] == [
+        "practice_control",
+        "expand_when_paid",
+        "expand_when_paid",
+    ]
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    ["", ARMS_OUT.replace("start_turn=42", "start_turn=40"), ARMS_OUT.split("    turn=43")[0]],
+)
+def test_bad_control_is_a_host_error(tmp_path, stdout):
+    runner = GameHostTrialRunner(tmp_path, turns=4, enabled=True, run=StubProcess(stdout))
+    report = runner.run(_skill(CHECK), Seed("fixture", "paid"))
+    assert report.verdict == "fail" and report.script_error["failure"] == "host"
+
+
+def test_baseline_turn_mismatch_is_a_host_error(tmp_path):
+    runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True, run=StubProcess())
+    report = runner.judge(
+        _skill(CHECK),
+        Seed("fixture", "paid"),
+        0,
+        ARMS_OUT.replace("start_turn=42", "start_turn=40"),
+    )
+    assert report.script_error["failure"] == "host"
+    assert "baseline turn" in report.script_error["detail"]
+
+
+def test_game_environment_removes_virtualenv_bins(tmp_path):
+    venv = tmp_path / "custom"
+    venv.mkdir()
+    (venv / "pyvenv.cfg").touch()
+    runner = GameHostTrialRunner(
+        tmp_path,
+        enabled=True,
+        env={"VIRTUAL_ENV": "/env", "PATH": f"/env/bin:{venv}/bin:/other/.venv/bin:/usr/bin:/bin"},
+    )
+    assert "VIRTUAL_ENV" not in runner.env
+    assert runner.env["PATH"] == "/usr/bin:/bin"

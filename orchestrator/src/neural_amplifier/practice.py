@@ -74,7 +74,7 @@ DEFAULT_FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / 
 #: The variant label that leaves a capture as it was recorded.
 AS_CAPTURED = "as_captured"
 
-RefusalStage = Literal["save", "baseline", "validation", "guard", "order_gate"]
+RefusalStage = Literal["save", "control", "baseline", "validation", "guard", "order_gate"]
 Outcome = Literal["admitted", "shelved"]
 
 
@@ -167,6 +167,8 @@ class TrialReport:
     #: True when the skill returned nothing on this seed: a trial it did not act in proves nothing.
     fell_through: bool = False
     deltas: dict[str, float] = field(default_factory=dict)
+    control_observed: float | None = None
+    control_margin: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -339,7 +341,9 @@ def judge_baseline(
 
     A met baseline means the seed hands the skill its success: such a trial cannot pass.
     """
-    ok, observed, detail = check.judge({k: float(v) for k, v in before.items()})
+    ok, observed, detail = check.judge(
+        {k: 0.0 if check.relative else float(v) for k, v in before.items()}
+    )
     verdict = CheckVerdict(check.describe(), ok, observed, detail)
     if not ok:
         return verdict, None
@@ -534,7 +538,11 @@ class OfflineTrialRunner:
         }
         verdict: CheckVerdict | None = None
         if skill.check is not None:
-            ok, observed, detail = skill.check.judge(after)
+            ok, observed, detail = skill.check.judge(
+                {k: after[k] - before[k] for k in after if k in before}
+                if skill.check.relative
+                else after
+            )
             verdict = CheckVerdict(skill.check.describe(), ok, observed, detail)
         passed = not refusals and verdict is not None and verdict.passed
         return TrialReport(

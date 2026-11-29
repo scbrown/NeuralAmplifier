@@ -244,7 +244,13 @@ def content_hash(code: str, check: SuccessCheck | None = None) -> str:
         return hashlib.sha256(code.encode("utf-8")).hexdigest()
     # Normalised so equal checks hash alike (a target of 1 and 1.0 are the same claim).
     claim = json.dumps(
-        [check.metric, check.comparator, float(check.target), int(check.horizon_turns)],
+        [
+            check.metric,
+            check.comparator,
+            float(check.target),
+            int(check.horizon_turns),
+            check.relative,
+        ],
         separators=(",", ":"),
     )
     return hashlib.sha256(f"{code}\0check:{claim}".encode()).hexdigest()
@@ -252,7 +258,17 @@ def content_hash(code: str, check: SuccessCheck | None = None) -> str:
 
 def hash_matches(skill: Skill) -> bool:
     """Whether ``skill.hash`` is its content hash (code+check, or a legacy code-only hash)."""
-    return skill.hash in {content_hash(skill.code, skill.check), content_hash(skill.code)}
+    legacy = None
+    if skill.check is not None and not skill.check.relative:
+        check = skill.check
+        claim = json.dumps(
+            [check.metric, check.comparator, float(check.target), int(check.horizon_turns)],
+            separators=(",", ":"),
+        )
+        legacy = hashlib.sha256(f"{skill.code}\0check:{claim}".encode()).hexdigest()
+    return skill.hash in {content_hash(skill.code, skill.check), legacy} or (
+        (skill.check is None or not skill.check.relative) and skill.hash == content_hash(skill.code)
+    )
 
 
 @dataclass(frozen=True)
@@ -279,9 +295,12 @@ class SuccessCheck:
     comparator: str
     target: float
     horizon_turns: int
+    relative: bool = False
 
     def validate(self) -> None:
         """Refuse a check the game cannot settle; ``LintError`` says why."""
+        if not isinstance(self.relative, bool):
+            raise LintError("success check relative must be a boolean")
         if self.metric not in VOCABULARY:
             raise LintError(
                 f"success check names unknown metric {self.metric!r}; use one of "
@@ -309,7 +328,7 @@ class SuccessCheck:
 
     def describe(self) -> str:
         return (
-            f"{self.metric} {self.comparator.replace('_', ' ')} {self.target:g} "
+            f"{'change in ' if self.relative else ''}{self.metric} {self.comparator.replace('_', ' ')} {self.target:g} "
             f"within {self.horizon_turns} turn(s)"
         )
 
@@ -337,6 +356,7 @@ def _check_from(value: SuccessCheck | dict[str, Any] | None) -> SuccessCheck | N
             comparator=value["comparator"],
             target=value["target"],
             horizon_turns=value["horizon_turns"],
+            relative=value.get("relative", False),
         )
     except KeyError as exc:
         raise LintError(f"success check is missing {exc.args[0]!r}") from exc

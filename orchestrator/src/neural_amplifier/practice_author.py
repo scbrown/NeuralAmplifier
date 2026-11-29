@@ -44,11 +44,13 @@ world view: `view["action_space"]` (a list of actions with "id", "action", "role
 
 Every skill declares a success check the game can settle: a metric, a comparator, a target and a
 horizon in turns. The check must be UNMET on the board before the skill acts and MET after; a
-check the board already meets is refused.
+check the board already meets is refused. Prefer relative checks (relative: true): they judge
+the change from the first to last sample. Game-host trials must also strictly beat a cached
+passthrough scripted-brain control on the same metric, direction and sample index.
 
 Reply with ONE JSON object and nothing else:
 {"code": "<starlark source>", "check": {"metric": "...", "comparator": "...", "target": <number>,
-"horizon_turns": <int>}, "params": {}, "requires": []}"""
+"horizon_turns": <int>, "relative": true}, "params": {}, "requires": []}"""
 
 
 def _default_call(system: str, prompt: str, model: str) -> tuple[str, float]:

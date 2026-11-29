@@ -239,7 +239,7 @@ _TOKEN = re.compile(
     re.VERBOSE | re.DOTALL,
 )
 
-Kind = Literal["iri", "str", "int", "dec"]
+Kind = Literal["iri", "str", "int", "dec", "bool"]
 Fact = tuple[str, str, str, Kind]
 
 
@@ -287,6 +287,7 @@ def _parse_turtle(text: str) -> list[Fact]:
                 None: "str",
                 f"{_XSD}integer": "int",
                 f"{_XSD}decimal": "dec",
+                f"{_XSD}boolean": "bool",
             }
             if dt not in kinds:
                 raise SkillWriteRefused(f"unsupported datatype {dt}")
@@ -338,6 +339,7 @@ _RULES: dict[str, list[Rule]] = {
         ("comparator", "str", _ONE, lambda v: v in ("at_least", "at_most")),
         ("target", "dec", _ONE, lambda v: True),
         ("horizonTurns", "int", _ONE, lambda v: int(v) >= 1),
+        ("relative", "bool", _OPT, lambda v: v in ("true", "false")),
     ],
     "Trial": [
         ("source", "str", _ONE, lambda v: len(v) >= 1),
@@ -514,6 +516,7 @@ def _version(props: Props, iri: str) -> Skill:
             comparator=_one(c, "comparator") or "",
             target=float(_one(c, "target") or "nan"),
             horizon_turns=int(_one(c, "horizonTurns") or 0),
+            relative=_one(c, "relative") == "true",
         )
     supersedes = _one(node, "supersedes")
     skill = Skill(
