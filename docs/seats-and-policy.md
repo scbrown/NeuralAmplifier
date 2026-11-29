@@ -482,7 +482,7 @@ in the check's direction at the same sample index (using deltas for relative che
 at the `control` gate; feedback includes the control value and signed improvement margin.
 The offline runner still judges immediate engine-stated effects without a control arm.
 
-Fixture arms poll readiness with auto-turn disabled, sample the fixture's start turn before
+Fixture arms poll readiness with auto-turn disabled (ready means `game-state` reports the fixture's own start turn and the game not halted: the command channel already answers at the menu and on the autoload's placeholder world, whose faction-metrics are not the fixture's), sample the fixture's start turn before
 starting the driver, then sample advancing turns. Missing start-turn metadata, a mismatched
 baseline, missing metrics, empty controls and short runs are host errors. The runner strips
 virtual-environment paths before launching the system-Python harness. Cleanup stops the arm's
