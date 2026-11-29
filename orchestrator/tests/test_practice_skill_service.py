@@ -288,48 +288,13 @@ def test_an_on_turn_candidate_is_refused_because_practice_would_not_run_it(
         create_app(brain=ScriptedBrain())
 
 
-def test_an_ordering_candidate_without_a_command_channel_refuses_startup(
+def test_an_ordering_candidate_is_refused_because_its_orders_cannot_reach_play(
     candidate, tmp_path, monkeypatch
-):
-    monkeypatch.delenv("NA_GAME_DIR", raising=False)
-    monkeypatch.setenv("NA_PRACTICE_SKILL", str(_candidate_file(tmp_path, "orderer", ORDERING)))
-    with pytest.raises(ValueError, match="command channel is unavailable"):
-        create_app(brain=ScriptedBrain())
-
-
-@pytest.mark.parametrize("seated", [False, True])
-def test_an_ordering_candidate_issues_its_order_to_the_game(
-    candidate, tmp_path, monkeypatch, seated
 ):
     game = tmp_path / "game"
     game.mkdir()
-    monkeypatch.setenv("NA_GAME_DIR", str(game))
+    monkeypatch.setenv("NA_GAME_DIR", str(game))  # refused even with a channel configured
     monkeypatch.setenv("NA_PRACTICE_SKILL", str(_candidate_file(tmp_path, "orderer", ORDERING)))
-    seen: list[str] = []
-    stop = threading.Event()
-
-    def adapter() -> None:  # stands in for the game's command channel
-        while not stop.is_set():
-            cmd = game / "na-command"
-            if cmd.exists():
-                seen.append(cmd.read_text(encoding="utf-8").strip())
-                cmd.unlink()
-                (game / "na-command-result").write_text(json.dumps({"ok": True}))
-            stop.wait(0.02)
-
-    thread = threading.Thread(target=adapter, daemon=True)
-    thread.start()
-    brain = (
-        SeatRouter({3: Seat(3, "player", "scripted"), 4: Seat(4, "other", "scripted")})
-        if seated
-        else ScriptedBrain()
-    )
-    try:
-        client = TestClient(create_app(brain=brain))
-        response = client.post("/decide", json=view())
-        assert response.status_code == 200, response.text
-        assert "ordered" in response.text
-    finally:
-        stop.set()
-        thread.join(timeout=5)
-    assert seen == ["skip 3"]
+    with pytest.raises(ValueError, match="no commands while a decision is outstanding"):
+        create_app(brain=ScriptedBrain())
+    assert not (game / "na-command").exists()

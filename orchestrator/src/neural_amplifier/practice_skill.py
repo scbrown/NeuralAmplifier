@@ -28,11 +28,17 @@ class PracticeSkillStore(SkillStore):
                 # a candidate's turn logic would never run and the trial would judge a skill
                 # that was not exercised. Refuse it until on_turn is wired into play.
                 raise ValueError("on_turn is not run by game-host practice yet")
+            if _ORDER_CALL.search(skill.code):
+                # on_decision runs while the engine holds the decision, and the adapter runs no
+                # commands until it is answered (turn-scoped-play.md s4), so an order() there
+                # cannot complete. Refuse it rather than judge effects that never reached play.
+                raise ValueError(
+                    "order() cannot reach the game from a practice decision yet: the adapter "
+                    "runs no commands while a decision is outstanding"
+                )
         except (OSError, ValueError, TypeError, KeyError) as exc:
             raise ValueError(f"NA_PRACTICE_SKILL={path}: {exc}") from exc
         self._versions[skill.name] = [skill]
-        #: Whether the candidate's code calls ``order(...)`` (conservative: any call site).
-        self.issues_orders = _ORDER_CALL.search(skill.code) is not None
 
     def retrieve(
         self,
