@@ -288,13 +288,31 @@ def test_an_on_turn_candidate_is_refused_because_practice_would_not_run_it(
         create_app(brain=ScriptedBrain())
 
 
+def test_a_string_naming_order_is_not_an_order(candidate, tmp_path, monkeypatch):
+    code = 'def on_decision(view):\n    return choose(view["action_space"][-1]["id"], "order")\n'
+    monkeypatch.setenv("NA_PRACTICE_SKILL", str(_candidate_file(tmp_path, "words", code)))
+    assert (
+        TestClient(create_app(brain=ScriptedBrain())).post("/decide", json=view()).status_code
+        == 200
+    )
+
+
+ALIASED_ORDER = (
+    "def on_decision(view):\n"
+    "    send = order\n"
+    '    send("skip", view["faction_id"])\n'
+    '    return choose(view["action_space"][-1]["id"], "ordered")\n'
+)
+
+
+@pytest.mark.parametrize("code", [ORDERING, ALIASED_ORDER], ids=["direct", "aliased"])
 def test_an_ordering_candidate_is_refused_because_its_orders_cannot_reach_play(
-    candidate, tmp_path, monkeypatch
+    candidate, tmp_path, monkeypatch, code
 ):
     game = tmp_path / "game"
     game.mkdir()
     monkeypatch.setenv("NA_GAME_DIR", str(game))  # refused even with a channel configured
-    monkeypatch.setenv("NA_PRACTICE_SKILL", str(_candidate_file(tmp_path, "orderer", ORDERING)))
+    monkeypatch.setenv("NA_PRACTICE_SKILL", str(_candidate_file(tmp_path, "orderer", code)))
     with pytest.raises(ValueError, match="no commands while a decision is outstanding"):
         create_app(brain=ScriptedBrain())
     assert not (game / "na-command").exists()

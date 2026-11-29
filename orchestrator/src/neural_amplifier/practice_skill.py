@@ -2,14 +2,27 @@
 
 from __future__ import annotations
 
+import io
 import json
-import re
+import tokenize
 from collections.abc import Iterable
 from pathlib import Path
 
 from .skills import Skill, SkillStore, _skill_from_json, hash_matches
 
-_ORDER_CALL = re.compile(r"\border\s*\(")
+
+def _names(code: str) -> set[str]:
+    """Every identifier token in ``code``. Starlark has no reflection (no getattr, no
+    globals()), so a builtin or an entry point is reachable only through a token naming it:
+    an alias such as ``send = order`` still names it once. Strings are not names."""
+    try:
+        return {
+            t.string
+            for t in tokenize.generate_tokens(io.StringIO(code).readline)
+            if t.type == tokenize.NAME
+        }
+    except (tokenize.TokenError, SyntaxError) as exc:
+        raise ValueError(f"cannot read the candidate's code: {exc}") from exc
 
 
 class PracticeSkillStore(SkillStore):
@@ -23,12 +36,13 @@ class PracticeSkillStore(SkillStore):
                 raise ValueError("stored hash does not match its content")
             if skill.status == "retired":
                 raise ValueError("retired skills cannot practice")
-            if skill.has_on_turn:
+            names = _names(skill.code)
+            if skill.has_on_turn or "on_turn" in names:
                 # The live service does not run on_turn yet (/turn carries no world view), so
                 # a candidate's turn logic would never run and the trial would judge a skill
                 # that was not exercised. Refuse it until on_turn is wired into play.
                 raise ValueError("on_turn is not run by game-host practice yet")
-            if _ORDER_CALL.search(skill.code):
+            if "order" in names:
                 # on_decision runs while the engine holds the decision, and the adapter runs no
                 # commands until it is answered (turn-scoped-play.md s4), so an order() there
                 # cannot complete. Refuse it rather than judge effects that never reached play.
