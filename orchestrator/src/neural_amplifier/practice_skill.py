@@ -7,8 +7,10 @@ import json
 import tokenize
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
-from .skills import Skill, SkillStore, _skill_from_json, hash_matches
+from .contract import Orders, WorldView
+from .skills import Skill, SkillBrain, SkillStore, _skill_from_json, hash_matches
 
 
 def _names(code: str) -> set[str]:
@@ -63,3 +65,35 @@ class PracticeSkillStore(SkillStore):
         knobs: Iterable[str] | None = None,
     ) -> list[Skill]:
         return [s for s in self.eligible(statuses, knobs) if s.applies_to(surface_id)][:k]
+
+
+class PracticeBrain(SkillBrain):
+    """Keep the pinned skill's proposals until the HTTP decision has been validated."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.proposals: list[tuple[str, bool]] = []
+        self.answered = False
+
+    def decide(self, world_view: WorldView) -> Orders:
+        self.answered = False
+        answer = super().decide(world_view)
+        self.answered = self.last_skill is not None
+        return answer
+
+    def observe_validation(self, proposed: Orders, allowed: Orders) -> None:
+        """Called for each attempt, before repairs or fallback can mask a refusal."""
+        if self.answered:
+            kept = {choice.action_id for choice in allowed.choices}
+            self.proposals.extend(
+                (choice.action_id, choice.action_id in kept) for choice in proposed.choices
+            )
+
+    def record(self, path: str, view: WorldView) -> None:
+        rows = [
+            {"surface": view.surface_id, "action_id": action, "kept": kept, "fell_through": False}
+            for action, kept in self.proposals
+        ] or [{"surface": view.surface_id, "action_id": None, "kept": False, "fell_through": True}]
+        with Path(path).open("a", encoding="utf-8") as stream:
+            for row in rows:
+                stream.write(json.dumps(row) + "\n")

@@ -588,6 +588,11 @@ class Orchestrator:
             )
             ruling = rule(self.guard, legal, asked)
             allowed = apply(legal, ruling)
+            driver_for = getattr(self.brain, "driver_for", None)
+            driver = driver_for(world_view) if callable(driver_for) else self.brain
+            observe_validation = getattr(driver, "observe_validation", None)
+            if observe_validation is not None:
+                observe_validation(orders, allowed)
 
             if allowed.choices or degrade_reason is not None or repairs >= self.repair_attempts:
                 break

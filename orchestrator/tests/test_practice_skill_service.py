@@ -269,3 +269,74 @@ def test_an_ordering_candidate_is_refused_because_its_orders_cannot_reach_play(
     with pytest.raises(ValueError, match="no commands while a decision is outstanding"):
         create_app(brain=ScriptedBrain())
     assert not (game / "na-command").exists()
+
+
+@pytest.mark.parametrize("seated", [False, True])
+def test_practice_records_only_its_faction(candidate, monkeypatch, tmp_path, seated):
+    path, _ = candidate
+    evidence = tmp_path / "decisions.jsonl"
+    monkeypatch.setenv("NA_PRACTICE_SKILL", str(path))
+    monkeypatch.setenv("NA_PRACTICE_FACTION", "3")
+    monkeypatch.setenv("NA_PRACTICE_DECISIONS", str(evidence))
+    brain = (
+        SeatRouter({3: Seat(3, "player", "scripted"), 4: Seat(4, "other", "scripted")})
+        if seated
+        else ScriptedBrain()
+    )
+    client = TestClient(create_app(brain=brain))
+    for faction in [3, 4]:
+        assert client.post("/decide", json=view(faction=faction)).status_code == 200
+    rows = [json.loads(line) for line in evidence.read_text().splitlines()]
+    assert rows == [
+        {"surface": "faction.research", "action_id": "tech:2", "kept": True, "fell_through": False}
+    ]
+
+
+def test_passthrough_records_zero_answers(candidate, monkeypatch, tmp_path):
+    path = _candidate_file(tmp_path, "control", "def on_decision(view):\n    return None\n")
+    evidence = tmp_path / "decisions.jsonl"
+    monkeypatch.setenv("NA_PRACTICE_SKILL", str(path))
+    monkeypatch.setenv("NA_PRACTICE_FACTION", "3")
+    monkeypatch.setenv("NA_PRACTICE_DECISIONS", str(evidence))
+    client = TestClient(create_app(brain=ScriptedBrain()))
+    assert client.post("/decide", json=view()).status_code == 200
+    done = subprocess.run(
+        [sys.executable, str(SAMPLER.with_name("practice-decisions.py")), str(evidence)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == "decisions answered=0 fell_through=1 chosen= outcomes="
+
+
+def test_guard_refusals_survive_repairs_and_fallback(candidate, monkeypatch, tmp_path):
+    from neural_amplifier.knowledge import Ruling
+
+    class Deny:
+        def rule(self, orders, world_view):
+            return Ruling(verdict="deny", stripped=tuple(c.action_id for c in orders.choices))
+
+    path, _ = candidate
+    evidence = tmp_path / "decisions.jsonl"
+    monkeypatch.setenv("NA_PRACTICE_SKILL", str(path))
+    monkeypatch.setenv("NA_PRACTICE_FACTION", "3")
+    monkeypatch.setenv("NA_PRACTICE_DECISIONS", str(evidence))
+    app = create_app(brain=ScriptedBrain())
+    app.state.orchestrator.guard = Deny()
+    response = TestClient(app).post("/decide", json=view())
+    assert response.status_code == 200
+    rows = [json.loads(line) for line in evidence.read_text().splitlines()]
+    assert rows and all(row["action_id"] == "tech:2" and not row["kept"] for row in rows)
+    assert all(not row["fell_through"] for row in rows)
+
+
+def test_nonpractice_never_writes_practice_evidence(candidate, monkeypatch, tmp_path):
+    evidence = tmp_path / "absent.jsonl"
+    monkeypatch.delenv("NA_PRACTICE_SKILL", raising=False)
+    monkeypatch.setenv("NA_PRACTICE_DECISIONS", str(evidence))
+    monkeypatch.setenv("NA_PRACTICE_FACTION", "3")
+    assert (
+        TestClient(create_app(brain=ScriptedBrain())).post("/decide", json=view()).status_code
+        == 200
+    )
+    assert not evidence.exists()
