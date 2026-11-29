@@ -645,6 +645,31 @@ if [ -n "$run_timeout" ]; then
     log "hard timeout ${run_timeout}s (set NA_TIMEOUT= to disable)"
 fi
 
+# A practice arm owns its orchestrator. Inherited NA_PRACTICE_SKILL reaches this
+# child unchanged; an already occupied port or invalid candidate refuses startup.
+if [ "${NA_PRACTICE_SKILL+x}" = x ]; then
+    if curl -sS --max-time 1 http://127.0.0.1:8000/health >/dev/null 2>&1; then
+        die "practice requires its own orchestrator; port 8000 is already occupied"
+    fi
+    practice_log="$(mktemp)"
+    (cd "$REPO_ROOT/orchestrator" && exec uv run --extra skills neural-amplifier serve) >"$practice_log" 2>&1 &
+    practice_pid=$!
+    trap 'kill "$practice_pid" 2>/dev/null || true; wait "$practice_pid" 2>/dev/null || true; rm -f "$practice_log"' EXIT
+    practice_ready=0
+    for _ in $(seq 1 100); do
+        if ! kill -0 "$practice_pid" 2>/dev/null; then
+            cat "$practice_log" >&2
+            die "practice orchestrator refused startup"
+        fi
+        if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then
+            practice_ready=1
+            break
+        fi
+        sleep 0.1
+    done
+    [ "$practice_ready" = 1 ] || die "practice orchestrator did not become ready"
+fi
+
 # ── Wait for the GAME, not the launcher ─────────────────────────────────────
 #
 # thinker.exe is an injector, not a supervisor. It CreateProcess-es terranx.exe

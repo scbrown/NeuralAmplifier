@@ -64,12 +64,9 @@ for arm in "$@"; do
       [ -f "$G/na-command-result" ] && break
       sleep "${FIXTURE_COMMAND_WAIT_DELAY:-1}"
     done
-    [ -f "$G/na-command-result" ] && python3 -c "
-import json
-d=json.load(open('$G/na-command-result')); t=dict(k.split('=',1) for k in d.get('detail','').split() if '=' in k)
-print('    turn=%-4s pod=%-9s wp=%-9s spent=%-3s built=%-3s enroute=%-4s mode=%-2s ut=%s'
-      % (d.get('turn'),t.get('pod'),t.get('wp'),t.get('spent'),t.get('colony_built'),
-         t.get('enroute'),t.get('mode'),t.get('unit_turn')))"
+    if [ -f "$G/na-command-result" ]; then
+      python3 "$NA/scripts/fixture-stats.py" "$G/na-command-result" || exit 1
+    fi
     kill -CONT "$driver_pid"
   done
 done

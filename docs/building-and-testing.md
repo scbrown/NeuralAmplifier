@@ -181,3 +181,7 @@ unpinned `npx` once floated onto a newer rule set and left `just docs check` red
 Once a real run exists, `NA_WORLD_VIEW_STORE` turns it into regression material: the stored
 world views replay through a changed orchestrator with no game (`just replay`), and they are
 the fixture source for the layers below.
+
+Game-free practice integration checks can be run with `just practice-check`. This focused
+lane covers candidate startup, HTTP decisions, exact fixture metric sampling and game-host
+trial judging with a stubbed process; it starts neither Wine nor a model.
