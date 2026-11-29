@@ -10,8 +10,8 @@ arm and prints the board's stats every turn. A seed is a save fixture crossed wi
 pass ``run``.
 
 **What it judges.** The first stats line of the arm is the baseline (the check must be unmet
-there) and the last is the outcome (the check must be met). Each line's ``key=value`` pairs are
-the metrics; a check naming a metric the lines never report fails, because an unread instrument
+there) and the last is the outcome (the check must be met). Only ``key=value`` pairs named by ``metrics.VOCABULARY`` are
+judged as metrics; a check naming a metric the lines never report fails, because an unread instrument
 is not a met target. The skill under test is written to a JSON file named by
 ``NA_PRACTICE_SKILL`` in the arm's environment.
 """
@@ -27,6 +27,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .metrics import VOCABULARY
 from .practice import (
     CheckVerdict,
     Refusal,
@@ -55,7 +56,8 @@ def _run(argv: Sequence[str], env: Mapping[str, str], timeout: float) -> Any:
 def parse_arms(stdout: str) -> dict[str, list[dict[str, float]]]:
     """Per arm label, its per-turn stats lines as numeric metrics, in order.
 
-    Non-numeric values (``None``, a mode letter) are dropped rather than guessed.
+    Only vocabulary names with numeric values are admitted. Move diagnostics and turn
+    numbers are not success metrics.
     """
     arms: dict[str, list[dict[str, float]]] = {}
     current: str | None = None
@@ -69,6 +71,8 @@ def parse_arms(stdout: str) -> dict[str, list[dict[str, float]]]:
             continue
         row: dict[str, float] = {}
         for key, raw in _PAIR.findall(line):
+            if key not in VOCABULARY:
+                continue
             try:
                 row[key] = float(raw)
             except ValueError:

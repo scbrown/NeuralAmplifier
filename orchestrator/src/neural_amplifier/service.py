@@ -43,10 +43,12 @@ from .ledger import (
 )
 from .live import LiveStream, RunRecord, ViewerTokens
 from .memory import memory_scope
+from .metrics import VOCABULARY
 from .orchestrator import Orchestrator
 from .orders import OrderChannel, build_command
 from .outcomes import EngineOutcome, OutcomeStore
 from .pending import NotClaimable, Pending
+from .practice_skill import PracticeSkillStore
 from .queued import Comparator, Predicate, QueuedAnswer, QueueError, QueueStore
 from .replay import WorldViewStore
 from .seats import SEAT_HEADER, SeatRouter, SeatTokens, seat_entities
@@ -527,7 +529,15 @@ def create_app(
 
     # Layer 2 is opt-in and loud: NA_OTEL=1 without the extra installed raises
     # at startup rather than serving a run with no live view (§3).
-    resolved_brain = brain or build_brain(config)
+    practice_path = os.environ.get("NA_PRACTICE_SKILL")
+    practice_store = PracticeSkillStore(practice_path) if practice_path is not None else None
+    resolved_brain = brain or (
+        SeatRouter(config.seats, lambda _seat: ScriptedBrain())
+        if practice_store is not None and config.seats
+        else ScriptedBrain()
+        if practice_store is not None
+        else build_brain(config)
+    )
     # The console's live stream (seats-and-policy §7). Registered after every other sink, and
     # the Orchestrator puts the JSONL log ahead of all of them, so a viewer is never shown a
     # decision the record of truth does not already hold.
@@ -746,6 +756,26 @@ def create_app(
             if isinstance(driver, SkillBrain):
                 seat_skills[fid] = skill_library.seat(seat_identity[fid], skill_game)
                 driver.store = seat_skills[fid]
+    # Practice pins one exact version after normal seat-library wiring, so that wiring
+    # cannot replace the candidate with an empty book or the shared commons.
+    if practice_store is not None:
+        pinned_store = practice_store
+
+        def practice_brain() -> SkillBrain:
+            return SkillBrain(
+                pinned_store,
+                ScriptedBrain(),
+                practice=True,
+                queue=answer_queue,
+                policy=faction_policy,
+            )
+
+        if router is not None:
+            for fid in router.drivers:
+                router.drivers[fid] = practice_brain()
+        else:
+            resolved_brain = practice_brain()
+            orchestrator.brain = resolved_brain
     app.state.seat_skills = seat_skills
     app.state.skill_game = skill_game
 
@@ -1218,8 +1248,57 @@ def create_app(
             },
         }
 
+    # Exact engine-reported values for fixture sampling; never synthesize a missing metric.
+    practice_metrics: dict[tuple[int, int], dict[str, float]] = {}
+    practice_metrics_lock = threading.Lock()
+
+    # Practice only (NA_PRACTICE_SKILL set): in any other run the route does not exist and /decide
+    # records nothing, so a normal game keeps no per-faction metrics here. In seat mode a caller
+    # must hold a seat token (401 otherwise) and reads only its own seat (403 for another).
+    if practice_store is not None:
+
+        @app.get("/practice/metrics")
+        def fixture_metrics(
+            request: Request, turn: int, faction_id: int | None = None
+        ) -> dict[str, object]:
+            seat = _seat(request)  # seat mode: 401 without a known token
+            if seat is not None:
+                if faction_id is not None and faction_id != seat:
+                    raise HTTPException(403, "metrics belong to another seat")
+                faction_id = seat
+            with practice_metrics_lock:
+                rows = [
+                    (fid, dict(values))
+                    for (t, fid), values in practice_metrics.items()
+                    if t == turn and (faction_id is None or fid == faction_id)
+                ]
+            if len(rows) != 1:
+                raise HTTPException(
+                    409, "need exactly one faction at this turn; set NA_PRACTICE_FACTION"
+                )
+            fid, values = rows[0]
+            return {"turn": turn, "faction_id": fid, "metrics": values}
+
     @app.post("/decide", response_model=Orders)
     def decide(world_view: WorldView) -> Orders:
+        if (
+            practice_store is not None
+            and world_view.turn is not None
+            and world_view.faction_id is not None
+        ):
+            with practice_metrics_lock:
+                key = (world_view.turn, world_view.faction_id)
+                values = practice_metrics.setdefault(key, {})
+                values.update(
+                    {
+                        k: v
+                        for k, v in (world_view.metrics or {}).items()
+                        if k in VOCABULARY and VOCABULARY[k].scope == "faction"
+                    }
+                )
+                for old in list(practice_metrics):
+                    if old[0] < world_view.turn - 4:
+                        del practice_metrics[old]
         # Before the decision, so a world view that takes a long time to answer already shows as
         # raised rather than looking like one that never arrived.
         # A turn moving is what expires a deferral, and this is the earliest place the

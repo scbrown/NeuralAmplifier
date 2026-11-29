@@ -134,8 +134,8 @@ def test_parse_draft_reads_fenced_or_bare_json_and_refuses_prose() -> None:
 # --------------------------------------------------------------------------------------------
 
 ARMS_OUT = """=== ARM paid   setup: none
-    turn=42   pod=1         wp=0         spent=0   built=0   enroute=1    mode=a  ut=3
-    turn=43   pod=None      wp=2         spent=33  built=1   enroute=0    mode=b  ut=4
+    turn=42   pod=1         wp=0         spent=0   built=0   enroute=1    mode=a  ut=3 energy_reserves=42 base_count=2
+    turn=43   pod=None      wp=2         spent=33  built=1   enroute=0    mode=b  ut=4 energy_reserves=43 base_count=3
 === done
 """
 
@@ -155,8 +155,7 @@ class StubProcess:
 
 
 def _skill(check: dict):  # noqa: ANN202
-    # The stats line's keys (turn, built) are not vocabulary metrics, so the check is set
-    # directly rather than through save, which would refuse it.
+    # Keep the chosen check independent of the shared author-loop fixture.
     saved = SkillStore().save("expand_when_paid", "expand", BROKEN, check=CHECK)
     return replace(saved, check=SuccessCheck(**check))
 
@@ -180,9 +179,9 @@ def test_the_argv_is_one_fixture_arms_invocation(tmp_path) -> None:
         "paid:set focus.fight=1",
     ]
     assert runner.argv(Seed("m1_turn40"))[-1] == "as_captured:"
-    built = {"metric": "built", "comparator": "at_least", "target": 1, "horizon_turns": 2}
+    built = {"metric": "base_count", "comparator": "at_least", "target": 3, "horizon_turns": 2}
     report = runner.run(_skill(built), Seed("m1_turn40", "paid"))
-    assert report.verdict == "pass" and report.deltas["built"] == 1
+    assert report.verdict == "pass" and report.deltas["base_count"] == 1
     assert stub.seen[0][0][-1] == "paid:set focus.fight=1"
     assert stub.seen[0][1]["skill"] == "expand_when_paid"
 
@@ -191,22 +190,24 @@ def test_parse_arms_reads_numeric_pairs_per_arm() -> None:
     arms = parse_arms(ARMS_OUT)
     assert list(arms) == ["paid"]
     first, last = arms["paid"]
-    assert first["turn"] == 42 and first["pod"] == 1 and "mode" not in first
-    assert "pod" not in last and last["built"] == 1 and last["spent"] == 33
+    assert first == {"energy_reserves": 42, "base_count": 2}
+    assert last == {"energy_reserves": 43, "base_count": 3}
 
 
 def test_judge_applies_the_baseline_and_reads_the_last_turn(tmp_path) -> None:
     runner = GameHostTrialRunner(tmp_path, enabled=True, run=StubProcess())
     seed = Seed("m1_turn40", "paid")
-    # turn is reported on every line: 42 then 43.
+    # Engine-reported reserves rise from 42 to 43.
     met_after = _skill(
-        {"metric": "turn", "comparator": "at_least", "target": 43, "horizon_turns": 2}
+        {"metric": "energy_reserves", "comparator": "at_least", "target": 43, "horizon_turns": 2}
     )
     report = runner.judge(met_after, seed, 0, ARMS_OUT)
     assert report.verdict == "pass" and report.baseline is not None
     assert not report.baseline.passed and report.check is not None and report.check.observed == 43
-    assert report.deltas["turn"] == 1
-    already = _skill({"metric": "turn", "comparator": "at_least", "target": 1, "horizon_turns": 2})
+    assert report.deltas["energy_reserves"] == 1
+    already = _skill(
+        {"metric": "energy_reserves", "comparator": "at_least", "target": 1, "horizon_turns": 2}
+    )
     refused = runner.judge(already, seed, 0, ARMS_OUT)
     assert refused.verdict == "fail" and refused.refusals[0].stage == "baseline"
     crashed = runner.judge(met_after, seed, 3, "", "wine: not found")

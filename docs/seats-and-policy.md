@@ -475,6 +475,28 @@ is a fixture crossed with a variant label — and judges the check on the board 
 engine-stated immediate effects of the accepted actions; the horizon itself needs a game, which
 is the game-host runner's job.
 
+Game-host practice sets `NA_PRACTICE_SKILL` to the exported candidate JSON. The service
+validates its content hash at startup and pins that single version for every participating
+seat, allowing candidates and preserving surface/knob applicability. Missing, unreadable,
+malformed, hash-mismatched or retired files refuse startup. The practice brain uses the scripted
+fallback when the skill does not answer; it makes no model calls. Two kinds of candidate are refused for now, because a trial would judge effects that never reached play: one that defines `on_turn` (the live service does not run it yet), and one that calls `order()` (it would run inside `on_decision`, while the adapter runs no commands until the decision is answered; see [turn-scoped play](turn-scoped-play.md) §4). Unset leaves normal play
+unchanged. `play-thinker.sh headless` starts and stops an owned practice orchestrator on port
+8000, with the inherited candidate environment; an occupied port refuses the run.
+
+`fixture_arms.sh` samples `/practice/metrics` for the command result's exact turn and faction.
+The route exists only in a practice run: without `NA_PRACTICE_SKILL` the sampler prints the move
+diagnostic line and fetches nothing, and the service keeps no per-faction metrics. In seat mode
+the sample carries that seat's token as `X-NA-Seat`, from `NA_SEAT_TOKEN` or else
+`$NA_RUN_DIR/seat-<faction>/token`; no token is a 401, and another seat's faction is a 403.
+The endpoint copies faction-scope vocabulary values from incoming world views; it neither
+recomputes them nor substitutes an older turn. Set `NA_PRACTICE_FACTION=<id>` when more than
+one faction reports that turn (or the command result lacks the intended faction id).
+`NA_PRACTICE_ENDPOINT` overrides the sampler's default `http://127.0.0.1:8000`. Missing or
+ambiguous samples fail the arm. Move diagnostics remain in stdout, but `parse_arms` judges
+only numeric `metrics.VOCABULARY` names: `turn`, `built` and `spent` cannot serve as success
+metrics, and an unreported metric still fails its check. Base-scope measurements are omitted
+because the sampler has no base identity.
+
 ### 5.5 Private during the game, shared after it
 
 Ruled 2026-11-26: a skill book is private while a game is in progress and shared once it ends.

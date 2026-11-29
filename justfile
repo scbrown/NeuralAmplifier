@@ -433,3 +433,7 @@ docs cmd="check":
 # Explicit paid harvest through the configured camayoc client; never part of CI.
 jev-ranking:
     uv run --directory orchestrator python ../evals/jev_ranking.py
+
+# Focused, game-free practice integration checks.
+practice-check:
+    cd orchestrator && uv run pytest -q tests/test_practice_author_game.py tests/test_practice_skill_service.py tests/test_skill_service.py

@@ -1,0 +1,65 @@
+"""An explicitly pinned candidate for game-host practice, independent of seat libraries."""
+
+from __future__ import annotations
+
+import io
+import json
+import tokenize
+from collections.abc import Iterable
+from pathlib import Path
+
+from .skills import Skill, SkillStore, _skill_from_json, hash_matches
+
+
+def _names(code: str) -> set[str]:
+    """Every identifier token in ``code``. Starlark has no reflection (no getattr, no
+    globals()), so a builtin or an entry point is reachable only through a token naming it:
+    an alias such as ``send = order`` still names it once. Strings are not names."""
+    try:
+        return {
+            t.string
+            for t in tokenize.generate_tokens(io.StringIO(code).readline)
+            if t.type == tokenize.NAME
+        }
+    except (tokenize.TokenError, SyntaxError) as exc:
+        raise ValueError(f"cannot read the candidate's code: {exc}") from exc
+
+
+class PracticeSkillStore(SkillStore):
+    """A single imported version; retrieval ignores prose ranking, but keeps applicability."""
+
+    def __init__(self, path: str) -> None:
+        super().__init__()
+        try:
+            skill = _skill_from_json(json.loads(Path(path).read_text(encoding="utf-8")))
+            if not hash_matches(skill):
+                raise ValueError("stored hash does not match its content")
+            if skill.status == "retired":
+                raise ValueError("retired skills cannot practice")
+            names = _names(skill.code)
+            if skill.has_on_turn or "on_turn" in names:
+                # The live service does not run on_turn yet (/turn carries no world view), so
+                # a candidate's turn logic would never run and the trial would judge a skill
+                # that was not exercised. Refuse it until on_turn is wired into play.
+                raise ValueError("on_turn is not run by game-host practice yet")
+            if "order" in names:
+                # on_decision runs while the engine holds the decision, and the adapter runs no
+                # commands until it is answered (turn-scoped-play.md s4), so an order() there
+                # cannot complete. Refuse it rather than judge effects that never reached play.
+                raise ValueError(
+                    "order() cannot reach the game from a practice decision yet: the adapter "
+                    "runs no commands while a decision is outstanding"
+                )
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            raise ValueError(f"NA_PRACTICE_SKILL={path}: {exc}") from exc
+        self._versions[skill.name] = [skill]
+
+    def retrieve(
+        self,
+        description: str,
+        surface_id: str | None = None,
+        k: int = 5,
+        statuses: Iterable[str] = ("verified",),
+        knobs: Iterable[str] | None = None,
+    ) -> list[Skill]:
+        return [s for s in self.eligible(statuses, knobs) if s.applies_to(surface_id)][:k]
