@@ -73,6 +73,9 @@ def test_candidate_answers_through_http_after_library_wiring(candidate, monkeypa
             client.get("/practice/metrics?turn=42&faction_id=4", headers=headers).status_code == 403
         )
         assert client.get("/practice/metrics?turn=42", headers=headers).json()["faction_id"] == 3
+        # Seat mode: an anonymous read is refused, even for a faction that exists.
+        assert client.get("/practice/metrics?turn=42&faction_id=3").status_code == 401
+        assert client.get("/practice/metrics?turn=42").status_code == 401
 
 
 @pytest.mark.parametrize("bad", ["missing", "directory", "json", "hash"])
@@ -93,12 +96,22 @@ def test_bad_candidate_refuses_startup(candidate, monkeypatch, bad):
         create_app(brain=ScriptedBrain())
 
 
-def test_unset_preserves_brain_and_metrics_are_exact_and_turn_scoped(candidate, monkeypatch):
+def test_unset_preserves_brain_and_exposes_no_metrics(candidate, monkeypatch):
     monkeypatch.delenv("NA_PRACTICE_SKILL", raising=False)
     brain = ScriptedBrain()
     app = create_app(brain=brain)
     assert app.state.orchestrator.brain is brain
     client = TestClient(app)
+    assert client.post("/decide", json=view()).status_code == 200
+    # Not a practice run: the route does not exist, so no faction's metrics are readable here.
+    assert client.get("/practice/metrics?turn=42&faction_id=3").status_code == 404
+    assert client.get("/practice/metrics?turn=42").status_code == 404
+
+
+def test_practice_metrics_are_exact_and_turn_scoped(candidate, monkeypatch):
+    path, _ = candidate
+    monkeypatch.setenv("NA_PRACTICE_SKILL", str(path))
+    client = TestClient(create_app(brain=ScriptedBrain()))
     body = view()
     assert client.post("/decide", json=body).status_code == 200
     snapshot = client.get("/practice/metrics?turn=42&faction_id=3").json()

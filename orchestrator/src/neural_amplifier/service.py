@@ -1252,31 +1252,40 @@ def create_app(
     practice_metrics: dict[tuple[int, int], dict[str, float]] = {}
     practice_metrics_lock = threading.Lock()
 
-    @app.get("/practice/metrics")
-    def fixture_metrics(
-        request: Request, turn: int, faction_id: int | None = None
-    ) -> dict[str, object]:
-        seat = _seat(request)
-        if seat is not None:
-            if faction_id is not None and faction_id != seat:
-                raise HTTPException(403, "metrics belong to another seat")
-            faction_id = seat
-        with practice_metrics_lock:
-            rows = [
-                (fid, dict(values))
-                for (t, fid), values in practice_metrics.items()
-                if t == turn and (faction_id is None or fid == faction_id)
-            ]
-        if len(rows) != 1:
-            raise HTTPException(
-                409, "need exactly one faction at this turn; set NA_PRACTICE_FACTION"
-            )
-        fid, values = rows[0]
-        return {"turn": turn, "faction_id": fid, "metrics": values}
+    # Practice only (NA_PRACTICE_SKILL set): in any other run the route does not exist and /decide
+    # records nothing, so a normal game keeps no per-faction metrics here. In seat mode a caller
+    # must hold a seat token (401 otherwise) and reads only its own seat (403 for another).
+    if practice_store is not None:
+
+        @app.get("/practice/metrics")
+        def fixture_metrics(
+            request: Request, turn: int, faction_id: int | None = None
+        ) -> dict[str, object]:
+            seat = _seat(request)  # seat mode: 401 without a known token
+            if seat is not None:
+                if faction_id is not None and faction_id != seat:
+                    raise HTTPException(403, "metrics belong to another seat")
+                faction_id = seat
+            with practice_metrics_lock:
+                rows = [
+                    (fid, dict(values))
+                    for (t, fid), values in practice_metrics.items()
+                    if t == turn and (faction_id is None or fid == faction_id)
+                ]
+            if len(rows) != 1:
+                raise HTTPException(
+                    409, "need exactly one faction at this turn; set NA_PRACTICE_FACTION"
+                )
+            fid, values = rows[0]
+            return {"turn": turn, "faction_id": fid, "metrics": values}
 
     @app.post("/decide", response_model=Orders)
     def decide(world_view: WorldView) -> Orders:
-        if world_view.turn is not None and world_view.faction_id is not None:
+        if (
+            practice_store is not None
+            and world_view.turn is not None
+            and world_view.faction_id is not None
+        ):
             with practice_metrics_lock:
                 key = (world_view.turn, world_view.faction_id)
                 values = practice_metrics.setdefault(key, {})
