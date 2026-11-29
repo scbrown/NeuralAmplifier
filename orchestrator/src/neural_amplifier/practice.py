@@ -74,8 +74,10 @@ DEFAULT_FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / 
 #: The variant label that leaves a capture as it was recorded.
 AS_CAPTURED = "as_captured"
 
-RefusalStage = Literal["save", "control", "baseline", "validation", "guard", "order_gate"]
-Outcome = Literal["admitted", "shelved"]
+RefusalStage = Literal[
+    "save", "control", "no_effect", "baseline", "validation", "guard", "order_gate"
+]
+Outcome = Literal["admitted", "shelved", "host_error"]
 
 
 # --------------------------------------------------------------------------------------------
@@ -316,6 +318,18 @@ def loop(
                 report.seed.number,
                 report.verdict,
                 report.deltas,
+            )
+        if all(
+            report.verdict == "fail"
+            and report.script_error is not None
+            and report.script_error.get("failure") == "host"
+            for report in reports
+        ):
+            # Rewriting cannot repair a host that never ran the game. Preserve this round's
+            # saved candidate and evidence without retiring anything or asking the author again.
+            assert reports[0].script_error is not None
+            return PracticeResult(
+                "host_error", last, tuple(history), reports[0].script_error["detail"]
             )
         if feedback.passed:
             admitted = store.promote(skill.name, skill.version)

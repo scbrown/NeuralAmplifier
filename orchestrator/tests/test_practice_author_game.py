@@ -458,3 +458,64 @@ def test_one_control_can_be_requested(tmp_path):
     runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True, controls=1, run=stub)
     runner.run(_skill(CHECK), Seed("fixture", "paid"))
     assert len(stub.seen) == 2
+
+
+@pytest.mark.parametrize(
+    "comparator,values,candidate,answered,stage",
+    [
+        ("at_least", [43, 43], 44, False, "no_effect"),
+        ("at_least", [43, 45], 48, True, None),
+        ("at_least", [43, 45], 47, True, "control"),
+        ("at_least", [43, 45], 46, True, "control"),
+        ("at_least", [43, 43], 44, True, None),
+        ("at_most", [41, 39], 36, True, None),
+        ("at_most", [41, 39], 37, True, "control"),
+    ],
+)
+def test_candidate_effect_and_margin_over_noise(
+    tmp_path, comparator, values, candidate, answered, stage
+):
+    runner = GameHostTrialRunner(tmp_path, turns=2, enabled=True)
+    seed = Seed("fixture", "paid")
+    runner.controls[seed] = [
+        (
+            parse_arms(
+                ARMS_OUT.replace("energy_reserves=43", f"energy_reserves={value}"),
+                include_turn=True,
+            )["paid"],
+            None,
+        )
+        for value in values
+    ]
+    output = ARMS_OUT.replace("energy_reserves=43", f"energy_reserves={candidate}")
+    if not answered:
+        output = output.replace(
+            "answered=1 fell_through=0 chosen=tech:2 outcomes=accepted",
+            "answered=0 fell_through=3 chosen= outcomes=",
+        )
+    check = {
+        "metric": "energy_reserves",
+        "comparator": comparator,
+        "target": 43 if comparator == "at_least" else 41,
+        "horizon_turns": 2,
+    }
+    report = runner.judge(_skill(check), seed, 0, output)
+    assert (report.verdict == "pass") is (stage is None)
+    assert report.control_values == tuple(values)
+    assert report.check.observed == candidate
+    if stage is not None:
+        refusal = next(r for r in report.refusals if r.stage == stage)
+        if stage == "no_effect":
+            assert refusal.detail == (
+                "the skill answered no decision in 2 turns (3 fell through); "
+                "a change it did not cause is not its effect"
+            )
+            assert report.fell_through and report.control_margin == 1
+        else:
+            detail = json.loads(refusal.detail)
+            assert detail["reason"] == (
+                f"margin {report.control_margin} does not exceed the control spread "
+                f"{report.control_spread}"
+            )
+            assert detail["margin"] == report.control_margin
+            assert detail["control_spread"] == report.control_spread

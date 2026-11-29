@@ -244,8 +244,7 @@ class GameHostTrialRunner:
         if error is not None:
             return TrialReport(seed, "fail", script_error=error)
         report = self._judge(skill, seed, rows, control)
-        orders, _ = self.evidence[seed]
-        return replace(report, orders=orders, fell_through=not orders)
+        return self._with_evidence(report, seed)
 
     def judge(
         self, skill: Skill, seed: Seed, returncode: int, stdout: str, stderr: str = ""
@@ -264,8 +263,27 @@ class GameHostTrialRunner:
                 return TrialReport(seed, "fail", script_error=error)
         control = [rows for rows, _ in cached]
         report = self._judge(skill, seed, rows, control)
-        orders, _ = self.evidence[seed]
-        return replace(report, orders=orders, fell_through=not orders)
+        return self._with_evidence(report, seed)
+
+    def _with_evidence(self, report: TrialReport, seed: Seed) -> TrialReport:
+        orders, fallen = self.evidence[seed]
+        refusals = report.refusals
+        if not orders:
+            refusals = (
+                *refusals,
+                Refusal(
+                    "no_effect",
+                    f"the skill answered no decision in {self.turns} turns ({fallen} fell through); "
+                    "a change it did not cause is not its effect",
+                ),
+            )
+        return replace(
+            report,
+            verdict="fail" if not orders else report.verdict,
+            refusals=refusals,
+            orders=orders,
+            fell_through=not orders,
+        )
 
     def _judge(
         self,
@@ -330,7 +348,7 @@ class GameHostTrialRunner:
         margin = (observed - control_observed) * (1 if skill.check.comparator == "at_least" else -1)
         refusals = (
             ()
-            if margin > 0
+            if margin > control_spread
             else (
                 Refusal(
                     "control",
@@ -344,7 +362,10 @@ class GameHostTrialRunner:
                             "control_spread": control_spread,
                             "margin": margin,
                             "sample_index": len(rows) - 1,
-                            "reason": "candidate must strictly beat the passthrough control",
+                            "reason": (
+                                f"margin {margin} does not exceed the control spread "
+                                f"{control_spread}"
+                            ),
                         },
                         sort_keys=True,
                     ),
@@ -359,7 +380,7 @@ class GameHostTrialRunner:
         }
         return TrialReport(
             seed,
-            "pass" if ok and margin > 0 else "fail",
+            "pass" if ok and margin > control_spread else "fail",
             refusals=refusals,
             control_observed=control_observed,
             control_margin=margin,
