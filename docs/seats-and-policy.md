@@ -591,6 +591,17 @@ A crew member holding a seat is the planning occasion the build order has been m
   take an optional `commitment` under a seat token, shape-checked before the write applies,
   and `GET /agent/review` is the review's context: the open review, the open commitments and
   the last five reviews. The service keeps ledgers in memory; real databases are aegis-dr3.
+- **Slice 3 is built**, the step-7 exit: an st crew member attached as the strategist seat.
+  `docs/examples/st-crew-strategist.toml` seats it (`principal = "st-crew"`; principals are
+  `stiwi`, `claude-code` and `st-crew`) and documents the `st inbox -d <agent>` doorbell
+  template. A plan or directive may carry `skill_selection`, `{"skill", "commitment"}`; the
+  key must name an open commitment in the seat's own ledger, so another seat's is refused. The
+  review it lands in records an `na:Selection` (route, id, skill, cited key) beside its
+  produced ids, so "commitment opened at T, reviewed at T+10, skill selected because of it"
+  reads from `GET /agent/review` and the ledger alone. The MCP server carries `review_context`
+  and the `commitment` and `skill_selection` arguments, because a seat under its harness
+  profile holds no other way in. `tests/test_strategist_seat.py` plays it offline; the
+  runbook is `agent-play.md` §6.1.
 
 ## 7. The console
 

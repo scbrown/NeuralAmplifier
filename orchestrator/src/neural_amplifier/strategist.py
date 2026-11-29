@@ -19,7 +19,9 @@ fact rather than a stall.
 
 **Every review lands in the seat's campaign ledger** (slice 2, ``ledger.py``) once its outcome
 is known: ``acted``, with the directive, plan and policy-change ids written while it was open, or
-``missed``. The ledger write runs on a daemon thread too, so a slow store never holds a turn.
+``missed``. A plan or directive that selected a skill citing a commitment adds an ``na:Selection``
+to that review (slice 3), so the review reads which skill was chosen and because of what. The
+ledger write runs on a daemon thread too, so a slow store never holds a turn.
 :meth:`ReviewScheduler.context` is what the strategist reads for a review (``GET /agent/review``):
 the open review, the seat's open commitments and its last five reviews.
 """
@@ -37,7 +39,7 @@ from .config import ConfigError, Seat
 from .contract import WorldView
 from .decisions import DecisionLog
 from .doorbell import Doorbell
-from .ledger import CONTEXT_REVIEWS, CampaignLedger
+from .ledger import CONTEXT_REVIEWS, CampaignLedger, Selection
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +82,8 @@ class Review:
     answered_by: WriteKind | None = None
     #: The ids each write kind produced while the review was open, for the ledger's na:Review.
     produced: dict[str, list[str]] = field(default_factory=dict)
+    #: The skill selections made while the review was open, in order.
+    selections: list[Selection] = field(default_factory=list)
 
     def summary(self) -> dict[str, object]:
         return {"id": self.id, "turn": self.turn, "due_turn": self.due_turn, "reason": self.reason}
@@ -270,6 +274,7 @@ class ReviewScheduler:
                     directives=review.produced.get("directive", ()),
                     plans=review.produced.get("plan", ()),
                     policy_changes=review.produced.get("policy", ()),
+                    selections=review.selections,
                 )
             except Exception as exc:  # evidence degrades; it never fails the turn
                 log.warning(
@@ -280,21 +285,36 @@ class ReviewScheduler:
 
     # ------------------------------------------------------------------ write path
 
-    def note_write(self, faction_id: int | None, kind: WriteKind, ref: str | None = None) -> None:
+    def note_write(
+        self,
+        faction_id: int | None,
+        kind: WriteKind,
+        ref: str | None = None,
+        *,
+        skill: str | None = None,
+        commitment: str | None = None,
+    ) -> str | None:
         """A directive, plan or policy write landed for this seat: the open review is answered.
 
         ``ref`` is the id the write produced (a directive id, a plan's turn, a policy change),
-        carried onto the review's ledger record.
+        carried onto the review's ledger record. ``skill`` is a skill the write selected and
+        ``commitment`` the open commitment key it cited; both go on the review as one
+        :class:`~neural_amplifier.ledger.Selection`. Returns the open review's id, or None when
+        no review was open (the write still landed; it just answers no review).
         """
         if faction_id is None:
-            return
+            return None
         with self._lock:
             state = self._state.get(faction_id)
-            if state is not None and state.open is not None:
-                if state.open.answered_by is None:
-                    state.open.answered_by = kind
-                if ref:
-                    state.open.produced.setdefault(kind, []).append(ref)
+            if state is None or state.open is None:
+                return None
+            if state.open.answered_by is None:
+                state.open.answered_by = kind
+            if ref:
+                state.open.produced.setdefault(kind, []).append(ref)
+                if skill:
+                    state.open.selections.append(Selection(kind, ref, skill, commitment))
+            return state.open.id
 
     def context(self, faction_id: int) -> dict[str, object]:
         """A review's prompt context: the open review, open commitments, the last reviews."""

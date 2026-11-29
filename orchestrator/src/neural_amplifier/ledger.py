@@ -11,6 +11,10 @@ pinned ``shapes/na-ledger.shapes.ttl``. Every term is in the ``na:`` namespace.
   stays readable (:meth:`CampaignLedger.history`); reads take the latest version per key.
 - **Reviews are written once, when their outcome is known**: ``acted`` (a directive, plan or
   policy write landed while the review was open, with the ids it produced) or ``missed``.
+- **A skill selection carries its reason** (slice 3). A plan or directive that selects a skill
+  may cite an open commitment's key; the review it landed in records an ``na:Selection`` with
+  the route, its id, the skill and that key, so "commitment opened at T, reviewed at T+10,
+  skill selected because of it" reads from the ledger alone.
 - **A ledger reads only its own identity.** Each identity has its own backend, and reads also
   filter on ``na:seat``, so even a misconfigured shared backend does not leak a seat's ledger.
 - **A bad instance is refused at write** with :class:`~neural_amplifier.skill_quipu.SkillWriteRefused`
@@ -27,6 +31,7 @@ import threading
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import TypeGuard
 from urllib.parse import quote
 
 from .skill_quipu import (
@@ -45,7 +50,7 @@ from .skill_shapes import NA, ShapesError
 #: The shape file, at the repository root (source checkout only, like na-skill).
 LEDGER_SHAPES_PATH = Path(__file__).resolve().parents[3] / "shapes" / "na-ledger.shapes.ttl"
 #: sha256 of the shape file's bytes. Change the file, change this, in the same review.
-LEDGER_SHAPES_SHA256 = "93ba0ee0ffee84405a1d27a91c375e0827e30c3bf4e3c83ac1351bc56971282f"
+LEDGER_SHAPES_SHA256 = "8a56dee2b803165b892dfc16fa6c1a8003ffbc96316f6db080704ae910e95a78"
 LEDGER_SHAPES_NAME = "na-ledger"
 LEDGER_BASE = f"{BASE}ledger/"
 _XSD = "http://www.w3.org/2001/XMLSchema#"
@@ -55,6 +60,9 @@ TRIGGERS = ("cadence", "discontinuity")
 REASONS = ("cadence", "base_lost", "war_declared")
 OUTCOMES = ("acted", "missed")
 VIAS = ("directive", "plan", "policy")
+#: The routes that can select a skill (a policy write sets a knob, never a skill).
+SELECTION_VIAS = ("directive", "plan")
+_SKILL = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 #: How many past reviews the strategist's review context carries.
 CONTEXT_REVIEWS = 5
 
@@ -102,6 +110,15 @@ _RULES: dict[str, list[_Rule]] = {
         ("producedDirective", "str", _ANY, _nonempty),
         ("producedPlan", "str", _ANY, _nonempty),
         ("producedPolicyChange", "str", _ANY, _nonempty),
+        ("selection", "iri", _ANY, _any),
+        ("seat", "str", _ONE, _nonempty),
+        ("tx", "int", _ONE, _pos),
+    ],
+    "Selection": [
+        ("selectedVia", "str", _ONE, lambda v: v in SELECTION_VIAS),
+        ("selectedRef", "str", _ONE, _nonempty),
+        ("selectedSkill", "str", _ONE, lambda v: bool(_SKILL.match(v))),
+        ("citedCommitment", "str", _OPT, lambda v: bool(_KEY.match(v))),
         ("seat", "str", _ONE, _nonempty),
         ("tx", "int", _ONE, _pos),
     ],
@@ -171,6 +188,27 @@ class Commitment:
 
 
 @dataclass(frozen=True)
+class Selection:
+    """A skill a plan or directive selected during a review, and the commitment it cited."""
+
+    via: str
+    ref: str
+    skill: str
+    commitment: str | None = None
+
+    def summary(self) -> dict[str, object]:
+        return asdict(self)
+
+
+def is_skill_name(name: object) -> TypeGuard[str]:
+    return isinstance(name, str) and bool(_SKILL.match(name))
+
+
+def is_commitment_key(key: object) -> TypeGuard[str]:
+    return isinstance(key, str) and bool(_KEY.match(key))
+
+
+@dataclass(frozen=True)
 class ReviewRecord:
     review_id: str
     turn: int
@@ -180,12 +218,14 @@ class ReviewRecord:
     directives: tuple[str, ...] = ()
     plans: tuple[str, ...] = ()
     policy_changes: tuple[str, ...] = ()
+    selections: tuple[Selection, ...] = ()
     tx: int = 0
 
     def summary(self) -> dict[str, object]:
         out = asdict(self)
         for k in ("directives", "plans", "policy_changes"):
             out[k] = list(out[k])
+        out["selections"] = [s.summary() for s in self.selections]
         return out
 
 
@@ -260,10 +300,16 @@ class CampaignLedger:
 
     def _knot(self, build: Callable[[int], tuple[str, str]]) -> int:
         """One write: the record and its ``na:LedgerState``, as one transaction."""
+        return self._knot_many(lambda tx: [build(tx)])
+
+    def _knot_many(self, build: Callable[[int], list[tuple[str, str]]]) -> int:
+        """One write of several records (a review and its selections), as one transaction."""
         with self._lock:
             tx = self.backend.head() + 1
-            iri, block = build(tx)
-            return self.backend.knot(_doc([block, self._state_block(tx, [iri])]))
+            records = build(tx)
+            blocks = [block for _, block in records]
+            iris = [iri for iri, _ in records]
+            return self.backend.knot(_doc([*blocks, self._state_block(tx, iris)]))
 
     @staticmethod
     def _draft(spec: dict[str, object]) -> Commitment:
@@ -313,11 +359,25 @@ class CampaignLedger:
         directives: Iterable[str] = (),
         plans: Iterable[str] = (),
         policy_changes: Iterable[str] = (),
+        selections: Iterable[Selection] = (),
     ) -> ReviewRecord:
-        """Write one review, once its outcome is known."""
+        """Write one review, once its outcome is known, with the skill selections made in it."""
+        chosen = list(selections)
 
-        def build(tx: int) -> tuple[str, str]:
+        def build(tx: int) -> list[tuple[str, str]]:
             iri = f"{self.prefix}review/{quote(review_id, safe='')}"
+            picks: list[tuple[str, str]] = []
+            for i, sel in enumerate(chosen, 1):
+                sel_iri = f"{iri}/selection/{i}"
+                sel_props: list[tuple[str, str]] = [
+                    ("selectedVia", _str(sel.via)),
+                    ("selectedRef", _str(sel.ref)),
+                    ("selectedSkill", _str(sel.skill)),
+                ]
+                if sel.commitment is not None:
+                    sel_props.append(("citedCommitment", _str(sel.commitment)))
+                sel_props += [("seat", _str(self.seat)), ("tx", _int(tx))]
+                picks.append((sel_iri, _block(sel_iri, "Selection", sel_props)))
             props: list[tuple[str, str]] = [
                 ("reviewId", _str(review_id)),
                 ("turn", _int(turn)),
@@ -328,10 +388,12 @@ class CampaignLedger:
             props += [("producedDirective", _str(d)) for d in directives]
             props += [("producedPlan", _str(p)) for p in plans]
             props += [("producedPolicyChange", _str(p)) for p in policy_changes]
+            if picks:
+                props.append(("selection", " , ".join(f"<{s}>" for s, _ in picks)))
             props += [("seat", _str(self.seat)), ("tx", _int(tx))]
-            return iri, _block(iri, "Review", props)
+            return [(iri, _block(iri, "Review", props)), *picks]
 
-        self._knot(build)
+        self._knot_many(build)
         return next(r for r in reversed(self.reviews()) if r.review_id == review_id)
 
     # ------------------------------------------------------------------ reading
@@ -397,7 +459,21 @@ class CampaignLedger:
     def reviews(self, last: int | None = None) -> list[ReviewRecord]:
         """Recorded reviews, oldest first; ``last`` keeps only the newest ``last``."""
         out = []
-        for n in self._nodes().values():
+        nodes = self._nodes()
+
+        def selection(iri: str) -> Selection | None:
+            n = nodes.get(iri)
+            if n is None or f"{NA}Selection" not in n.get(RDF_TYPE, []):
+                return None
+            cited = n.get(f"{NA}citedCommitment")
+            return Selection(
+                via=(n.get(f"{NA}selectedVia") or [""])[0],
+                ref=(n.get(f"{NA}selectedRef") or [""])[0],
+                skill=(n.get(f"{NA}selectedSkill") or [""])[0],
+                commitment=cited[0] if cited else None,
+            )
+
+        for n in nodes.values():
             if f"{NA}Review" not in n.get(RDF_TYPE, []):
                 continue
 
@@ -415,6 +491,17 @@ class CampaignLedger:
                     directives=tuple(sorted(n.get(f"{NA}producedDirective", []))),
                     plans=tuple(sorted(n.get(f"{NA}producedPlan", []))),
                     policy_changes=tuple(sorted(n.get(f"{NA}producedPolicyChange", []))),
+                    selections=tuple(
+                        s
+                        for s in (
+                            selection(i)
+                            for i in sorted(
+                                n.get(f"{NA}selection", []),
+                                key=lambda i: int(i.rsplit("/", 1)[-1]),
+                            )
+                        )
+                        if s is not None
+                    ),
                     tx=int(one("tx") or 0),
                 )
             )

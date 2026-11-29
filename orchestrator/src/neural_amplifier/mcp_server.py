@@ -165,8 +165,16 @@ class OrchestratorClient:
     def pending(self, full: bool = False) -> dict[str, Any]:
         return self._get("/agent/pending", {"mine": "true", "full": "true" if full else None})
 
-    def set_policy(self, knob: str, value: Any, reason: str) -> dict[str, Any]:
-        return self._call("/agent/policy", {"knob": knob, "value": value, "reason": reason})
+    def set_policy(
+        self, knob: str, value: Any, reason: str, commitment: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {"knob": knob, "value": value, "reason": reason}
+        if commitment:
+            payload["commitment"] = commitment
+        return self._call("/agent/policy", payload)
+
+    def review(self) -> dict[str, Any]:
+        return self._get("/agent/review")
 
     def policy(self) -> dict[str, Any]:
         return self._get("/agent/policy")
@@ -271,6 +279,8 @@ def build_server(client: OrchestratorClient) -> Any:
         entities: list[str] | None = None,
         horizon_turn: int | None = None,
         rationale: str = "",
+        commitment: dict[str, Any] | None = None,
+        skill_selection: dict[str, Any] | None = None,
     ) -> str:
         """Set a standing plan that later decisions will be shown. Call this BEFORE submit_orders.
 
@@ -294,6 +304,11 @@ def build_server(client: OrchestratorClient) -> Any:
         `entities` are datalinks ids the plan is about — `["fac:the-weather-paradigm"]` for a
         plan to fund that project. They are lookup keys, not decoration: a later decision that
         spends the resource you are saving finds this plan by walking out from them.
+
+        Strategist seats (see `review_context`): `commitment` opens or supersedes one in your
+        seat's ledger, `{"key", "text", "from_turn", "until_turn" or "condition"}`, and
+        `skill_selection`, `{"skill": name, "commitment": key}`, records the skill this
+        directive selects and the open commitment it is because of, on the open review.
         """
         payload = {
             "decision_id": decision_id,
@@ -309,6 +324,10 @@ def build_server(client: OrchestratorClient) -> Any:
             payload["target"] = target
         if horizon_turn is not None:
             payload["horizon_turn"] = horizon_turn
+        if commitment:
+            payload["commitment"] = commitment
+        if skill_selection:
+            payload["skill_selection"] = skill_selection
         return json.dumps(client.directive(payload), indent=2)
 
     @server.tool()
@@ -461,7 +480,12 @@ def build_server(client: OrchestratorClient) -> Any:
         return json.dumps(client.pending(full), indent=2)
 
     @server.tool()
-    def submit_turn_plan(turn: int, entries: list[dict[str, Any]]) -> str:
+    def submit_turn_plan(
+        turn: int,
+        entries: list[dict[str, Any]],
+        commitment: dict[str, Any] | None = None,
+        skill_selection: dict[str, Any] | None = None,
+    ) -> str:
         """Set your whole turn's answers at once — bulk-turn mode.
 
         Read the turn forecast first (`turn_forecast(turn)` — it lists every decision the turn is
@@ -481,8 +505,16 @@ def build_server(client: OrchestratorClient) -> Any:
         The table is your faction's: the service derives that from your seat.
 
         `turn_plan_status()` afterwards says what answered and what missed.
+
+        Strategist seats: `commitment` and `skill_selection` as in `issue_directive`. A plan is
+        the usual answer to a review: select a skill, citing the commitment it serves.
         """
-        return json.dumps(client.plan({"turn": turn, "entries": entries}), indent=2)
+        payload: dict[str, Any] = {"turn": turn, "entries": entries}
+        if commitment:
+            payload["commitment"] = commitment
+        if skill_selection:
+            payload["skill_selection"] = skill_selection
+        return json.dumps(client.plan(payload), indent=2)
 
     @server.tool()
     def order_outcomes(cursor: int = 0) -> str:
@@ -499,7 +531,9 @@ def build_server(client: OrchestratorClient) -> Any:
         return json.dumps(client.outcomes(cursor), indent=2)
 
     @server.tool()
-    def set_policy(knob: str, value: Any, reason: str) -> str:
+    def set_policy(
+        knob: str, value: Any, reason: str, commitment: dict[str, Any] | None = None
+    ) -> str:
         """Set one knob of your faction's standing posture; Thinker's own AI plays under it.
 
         One call steers many decisions you will never be asked about. `focus.fight` and the
@@ -511,9 +545,22 @@ def build_server(client: OrchestratorClient) -> Any:
         The knob list and bounds come from `policy_knobs`. An unknown knob or an out-of-bounds
         value is refused here, while you can correct it. `reason` is required: a posture nobody
         can explain later reads as a plan somebody is watching. It reaches the engine at the
-        next turn announcement.
+        next turn announcement. A strategist seat may attach a `commitment` (see
+        `issue_directive`).
         """
-        return json.dumps(client.set_policy(knob, value, reason), indent=2)
+        return json.dumps(client.set_policy(knob, value, reason, commitment), indent=2)
+
+    @server.tool()
+    def review_context() -> str:
+        """What a strategic review needs: call this when the doorbell says a review is due.
+
+        Your seat's open review (its id, turn and why it rang), your open commitments and your
+        last five reviews, each with what it produced. All of it is your seat's own campaign
+        ledger; nothing here reports the board. Answer the review with `submit_turn_plan`,
+        `issue_directive` or `set_policy` before the next is due, or it is recorded missed and
+        your standing policy holds.
+        """
+        return json.dumps(client.review(), indent=2)
 
     @server.tool()
     def policy_knobs() -> str:

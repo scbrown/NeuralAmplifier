@@ -34,7 +34,13 @@ from .faction_policy import SET_BY, KnobError, PolicyStore, SetBy, registry
 from .grounding_evidence import Cache as GroundingCache
 from .intents import IntentError, UnitIntent
 from .intents import validate as validate_intent
-from .ledger import CampaignLedger, LedgerBook, fake_ledger_backend
+from .ledger import (
+    CampaignLedger,
+    LedgerBook,
+    fake_ledger_backend,
+    is_commitment_key,
+    is_skill_name,
+)
 from .live import LiveStream, RunRecord, ViewerTokens
 from .memory import memory_scope
 from .orchestrator import Orchestrator
@@ -47,7 +53,7 @@ from .seats import SEAT_HEADER, SeatRouter, SeatTokens, seat_entities
 from .skill_quipu import FakeBackend, SeatSkills, SkillBackend, SkillLibrary, SkillWriteRefused
 from .skills import SkillBrain
 from .spend import SpendLedger, resume_game_id
-from .strategist import ReviewScheduler, every_from_env
+from .strategist import ReviewScheduler, WriteKind, every_from_env
 from .telemetry import OtelSink, Sink, sinks_for
 from .turnplan import PlanEntry, PlanError, PlanStore, TurnPlan
 from .turnplan import validate as validate_plan
@@ -782,6 +788,63 @@ def create_app(
             raise HTTPException(422, f"commitment refused: {exc}") from exc
         return ledger, spec
 
+    def _selection(
+        request: Request,
+        body: dict[str, object],
+        attached: tuple[CampaignLedger, dict[str, object]] | None,
+    ) -> tuple[str, str | None] | None:
+        """A plan's or directive's skill selection, checked BEFORE the write is applied.
+
+        ``{"skill_selection": {"skill": "<name>", "commitment": "<key>"}}``. ``commitment`` is
+        optional; when given it must be an OPEN commitment in this seat's own ledger (or the
+        one attached to this same write). A key from another seat's ledger is not in this one,
+        so citing it is refused like any unknown key, saying nothing about whose it is.
+        """
+        raw = body.get("skill_selection")
+        if raw in (None, ""):
+            return None
+        if not isinstance(raw, dict):
+            raise HTTPException(422, "skill_selection must be an object")
+        seat = _seat(request)
+        ledger = ledger_for(seat) if seat is not None else None
+        if seat is None or ledger is None:
+            raise HTTPException(
+                403, "a skill selection needs a seat token: it is recorded in the seat's ledger"
+            )
+        skill = raw.get("skill")
+        if not is_skill_name(skill):
+            raise HTTPException(422, f"skill_selection.skill {skill!r} is not a skill name")
+        book = seat_skills.get(seat)
+        if book is not None and book.get(skill) is None and not book.commons.entries(skill):
+            raise HTTPException(422, f"no skill {skill!r} in your seat's book or the commons")
+        cited = raw.get("commitment")
+        if cited in (None, ""):
+            return skill, None
+        if not is_commitment_key(cited):
+            raise HTTPException(422, f"skill_selection.commitment {cited!r} is not a key")
+        open_keys = {c.key for c in ledger.open_commitments()}
+        if attached is not None:
+            open_keys.add(str(attached[1].get("key")))
+        if cited not in open_keys:
+            raise HTTPException(
+                422, f"commitment {cited!r} is not an open commitment in your seat's ledger"
+            )
+        return skill, cited
+
+    def _selected(
+        fid: int | None, kind: WriteKind, ref: str, selection: tuple[str, str | None] | None
+    ) -> dict[str, object]:
+        """Note the write on the open review; report the selection and the review it joined."""
+        skill, cited = selection if selection is not None else (None, None)
+        review = (
+            reviews.note_write(fid, kind, ref, skill=skill, commitment=cited)
+            if reviews is not None
+            else None
+        )
+        if selection is None:
+            return {}
+        return {"skill_selection": {"skill": skill, "commitment": cited, "review_id": review}}
+
     def _commit(
         attached: tuple[CampaignLedger, dict[str, object]] | None, via: str, ref: str
     ) -> dict[str, object]:
@@ -1284,9 +1347,14 @@ def create_app(
             if pending is None:
                 raise HTTPException(409, f"no open decision {decision_id!r} to attach a plan to")
             attached = _commitment(request, body)
+            selection = _selection(request, body, attached)
             try:
                 directive = Directive.model_validate(
-                    {k: v for k, v in body.items() if k not in ("decision_id", "commitment")}
+                    {
+                        k: v
+                        for k, v in body.items()
+                        if k not in ("decision_id", "commitment", "skill_selection")
+                    }
                 )
             except ValidationError as exc:
                 raise HTTPException(422, f"not a well-formed directive: {exc}") from exc
@@ -1295,14 +1363,16 @@ def create_app(
             if rejected:
                 raise HTTPException(422, rejected[0])
             pending.proposed_directives.extend(accepted)
-            if reviews is not None:
-                reviews.note_write(pending.world_view.faction_id, "directive", accepted[0].id)
+            carried = _selected(
+                pending.world_view.faction_id, "directive", accepted[0].id, selection
+            )
             out: dict[str, object] = {
                 "decision_id": decision_id,
                 "issued": accepted[0].id,
                 "baseline": accepted[0].baseline,
                 "status": "attached; it takes effect when you submit this decision",
             }
+            out.update(carried)
             out.update(_commit(attached, "directive", accepted[0].id))
             return out
 
@@ -1873,11 +1943,11 @@ def create_app(
             # 422 while the agent still holds the strategy and can fix the entry it got wrong.
             raise HTTPException(422, str(exc)) from exc
         attached = _commitment(request, body)
+        selection = _selection(request, body, attached)
         turn_plan.install(installed)
         ref = f"plan:turn{turn}"
-        if reviews is not None:
-            reviews.note_write(faction_id, "plan", ref)
-        return {"plan": installed.summary(), **_commit(attached, "plan", ref)}
+        carried = _selected(faction_id, "plan", ref, selection)
+        return {"plan": installed.summary(), **carried, **_commit(attached, "plan", ref)}
 
     @app.get("/agent/plan")
     def agent_plan_list(
