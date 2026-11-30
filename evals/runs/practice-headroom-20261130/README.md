@@ -31,19 +31,5 @@ that sampling convention. The matched comparison here uses identical horizons.
 Recompute every table entry from the committed samples, without a game or model:
 
 ```bash
-python3 - <<'PY'
-import json
-from pathlib import Path
-
-path = Path("evals/runs/practice-headroom-20261130/results.json")
-data = json.loads(path.read_text())
-for pair in data["pairs"]:
-    print(pair["fixture"])
-    for metric in ("military_units", "energy_reserves", "pop_total", "base_count"):
-        c = pair["control"]["samples"]
-        p = pair["policy"]["samples"]
-        control = c[-1][metric] - c[0][metric]
-        policy = p[-1][metric] - p[0][metric]
-        print(metric, control, policy, policy - control)
-PY
+uv run evals/runs/practice-headroom-20261130/score.py
 ```
