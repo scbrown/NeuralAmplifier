@@ -70,13 +70,14 @@ for it.
 [seats.3]                       # faction id
 principal  = "malcolm"          # who the seat belongs to: a crew member, "stiwi", or a brain name
 strategist = "agent"            # agent | human | none   — slow cadence, never blocks the engine
-reflex     = "skills"           # skills | policy | claude-code | claude | agent | scripted
+reflex     = "skills"           # skills | policy | claude-code | claude | agent | scripted | copilot
 budget_usd = 10.00              # metered ceiling; see §8
 
 [seats.7]
 principal  = "stiwi"
 strategist = "human"
 reflex     = "copilot"          # propose, then wait for approve/override in the console
+copilot_proposer = "scripted"   # free default; claude or claude-code explicitly opts into paid proposals
 ```
 
 - **`SeatRouter` is a `Brain`.** It reads the faction off the world view — which the engine
@@ -710,7 +711,29 @@ log is that file and nothing else; with no decision log configured it reads `UNK
 never rebuilt from the knobs in force. Seats come from the decision log (driver, standing
 directives, turn-plan hits, latency p50/p95, degrade rate, spend) and the seat table (budget). A
 field with no source reads `UNKNOWN`, never 0; turn-plan misses are retired in memory and are
-not in the record, so they read `UNKNOWN`. Copilot and Graph are later slices.
+not in the record, so they read `UNKNOWN`.
+
+**Shipped, Copilot slice:** a seat with `reflex = "copilot"` proposes an answer and
+waits for its owner in the Copilot pane. `copilot_proposer` is `scripted` by default
+(no model call), or explicitly `claude` / `claude-code`, using the seat's `model`
+and existing spend ceiling. Paid proposal cost remains recorded even if review
+times out or the owner refuses it. Configure the adapter's decision deadline for
+human review, for example `NA_LLM_TIMEOUT_MS=30000` on a fresh harness setup; an
+existing `thinker.ini` keeps its own value. The review window is at most 30 seconds
+and shorter than the engine's deadline, including time spent generating the
+proposal. A slow proposal that exhausts that window is never offered for late
+approval.
+
+`GET /dashboard/api/copilot` uses the same seat/spectator token rule as the other
+console panes. The owning seat can approve the proposed orders, override with an
+engine-offered action and a reason, or refuse and use native fallback. A spectator
+can read all proposals (spoiling the run) but cannot act. Writes to
+`POST /dashboard/api/copilot/review` require the owner's `X-NA-Seat` header;
+faction IDs in a body grant no authority. Stale/duplicate replies are refused,
+and illegal overrides leave the proposal open. Approval only submits orders to
+the normal legality and policy guards; the returned outcome reports what the loop
+actually applied, or explicitly says that outcome is still pending. Silence uses
+native fallback, never automatic approval. The per-seat Graph stream is a later slice.
 
 ## 8. Spend
 

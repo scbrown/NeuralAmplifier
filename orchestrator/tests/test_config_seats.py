@@ -99,7 +99,7 @@ def test_a_duplicate_seat_refuses(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("reflex", "slice_id"),
-    [("skills", "8fye.5"), ("policy", "8fye.6"), ("copilot", "8fye.4")],
+    [("skills", "8fye.5"), ("policy", "8fye.6")],
 )
 def test_an_unbuilt_reflex_refuses_and_names_its_slice(
     tmp_path: Path, reflex: str, slice_id: str

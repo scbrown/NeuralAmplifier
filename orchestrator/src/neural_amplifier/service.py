@@ -1112,6 +1112,54 @@ def create_app(
     def dashboard_live() -> dict[str, object]:
         return dashboard.live_with_state()
 
+    @app.get("/dashboard/api/copilot")
+    def dashboard_copilot(request: Request, token: str | None = None) -> dict[str, object]:
+        from .copilot import CopilotBrain
+
+        kind, faction = _console_view(request, token)
+        drivers = router.drivers if router is not None else {}
+        reviews = [
+            review
+            for fid, driver in drivers.items()
+            if isinstance(driver, CopilotBrain) and (faction is None or fid == faction)
+            for review in driver.reviews()
+        ]
+        return {"view": kind, "can_review": kind == "player", "proposals": reviews}
+
+    @app.post("/dashboard/api/copilot/review")
+    def dashboard_copilot_review(request: Request, body: dict[str, object]) -> dict[str, object]:
+        from .copilot import CopilotBrain
+
+        # A spectator may observe proposals but cannot act on any seat's behalf.
+        # Derive the seat from its header; never from a faction supplied in JSON.
+        if (
+            seat_tokens is None
+            or (faction := seat_tokens.faction_for(request.headers.get(SEAT_HEADER))) is None
+        ):
+            raise HTTPException(403, "copilot review requires your seat token")
+        driver = router.drivers.get(faction) if router is not None else None
+        if not isinstance(driver, CopilotBrain):
+            raise HTTPException(409, "your seat does not have a copilot")
+        decision_id, action = body.get("decision_id"), body.get("action")
+        action_id, reason = body.get("action_id", ""), body.get("reason", "")
+        if not all(isinstance(value, str) for value in (decision_id, action, action_id, reason)):
+            raise HTTPException(422, "decision_id, action, action_id and reason must be strings")
+        try:
+            pending = driver.review(
+                str(decision_id), faction, str(action), str(action_id), str(reason)
+            )
+        except NotClaimable as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        outcome = driver.queue.await_outcome(pending, timeout=1.0)
+        return {
+            "decision_id": pending.id,
+            "action": action,
+            "status": "settled" if outcome is not None else "submitted; outcome not yet reported",
+            "outcome": outcome,
+        }
+
     @app.get("/dashboard/api/glossary")
     def dashboard_glossary() -> dict[str, object]:
         from .dashboard import glossary

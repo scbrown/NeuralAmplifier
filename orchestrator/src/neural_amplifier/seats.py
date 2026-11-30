@@ -17,12 +17,14 @@ from __future__ import annotations
 import os
 import secrets
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 
 from .agent_brain import AgentBrain
 from .brain import Brain, BrainError, ClaudeBrain, ScriptedBrain
 from .config import Seat
 from .contract import Orders, WorldView
+from .copilot import CopilotBrain
 from .pending import DecisionQueue
 
 #: The header an MCP server sends its seat token in (slice C).
@@ -43,6 +45,10 @@ def build_reflex(seat: Seat, queue: DecisionQueue | None = None) -> Brain:
         # One queue for every agent seat, so the service mounts one set of /agent/* routes and
         # scopes each claim by seat rather than by which queue it happened to reach.
         return AgentBrain(queue=queue)
+    if seat.reflex == "copilot":
+        if seat.copilot_proposer not in {"scripted", "claude", "claude-code"}:
+            raise ValueError("unsupported copilot proposer")
+        return CopilotBrain(build_reflex(replace(seat, reflex=seat.copilot_proposer)))
     # `config.parse_seats` refuses every other reflex, so this is a Seat built by hand.
     raise ValueError(f"seat {seat.faction_id}: no driver for reflex {seat.reflex!r}")
 
@@ -103,7 +109,7 @@ class SeatRouter:
         has anything to publish; the others are silent, exactly as for an unseated run.
         """
         for driver in self.drivers.values():
-            if isinstance(driver, AgentBrain):
+            if isinstance(driver, AgentBrain | CopilotBrain):
                 driver.publish_outcome(outcome)
 
 

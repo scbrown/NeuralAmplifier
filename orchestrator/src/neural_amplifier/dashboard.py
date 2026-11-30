@@ -790,6 +790,7 @@ DASHBOARD_HTML = """<!doctype html>
 <section class=panel><h2>NOW</h2><div id=nowView class=why>The live view needs a seat token or the spectator token: open this page with <code>#token=…</code> on the end of its address.</div><div id=nowOpen></div><div id=nowSpend class=summary></div><div id=nowFeed class=why></div></section>
 <section class=panel><h2>SEATS</h2><div id=seatsView class=why>The seats view needs a seat token or the spectator token (<code>#token=…</code>).</div></section>
 <section class=panel><h2>POLICY</h2><div id=policyView class=why>The policy view needs a seat token or the spectator token (<code>#token=…</code>).</div></section>
+<section class=panel><h2>COPILOT</h2><div id=copilotView class=why>Use your seat token to review proposals. A spectator can observe only.</div><p id=copilotStatus class=why></p></section>
 <section class=panel><h2>MISSION CONTROL</h2><div id=summary class=summary></div></section>
 <section class=panel><h2>FACTION STATUS</h2><div id=factions class=factions></div></section>
 <section class=panel><h2>DECISION ARCHIVE</h2><table><thead><tr><th>Turn<th>Faction<th>What was decided<th><abbr title="Who actually chose: the language model, or the game engine's own default when the model could not be reached.">Decided by</abbr><th>Action taken<th><abbr title="What the game engine would have picked on its own, for comparison.">Engine would pick</abbr><th>Took<th>Cost</tr></thead><tbody id=decisions></tbody></table></section>
@@ -859,5 +860,39 @@ const fmtv=v=>v==null?'—':typeof v==='object'?JSON.stringify(v):String(v);
 async function loadConsole(){if(!TOKEN)return;try{const [s,p]=await Promise.all([consoleGet('/dashboard/api/seats'),consoleGet('/dashboard/api/policy')]);
 seatsView.innerHTML=s.seats.length?`<table><thead><tr><th>Seat<th>Driver<th>Standing directives<th>Turn plan hits / misses<th>Latency p50 / p95<th>Degrade rate<th>Spend / budget USD</tr></thead><tbody>${s.seats.map(r=>`<tr><td>${esc(r.seat??'unseated')}<td>${esc(r.driver.principal)} // ${esc(r.driver.model)}<td>${esc(Array.isArray(r.standing_directives)?(r.standing_directives.join(', ')||'none'):r.standing_directives)}<td>${esc(r.turn_plan.hits)} / ${esc(r.turn_plan.misses)}<td>${esc(r.latency_ms.p50)} / ${esc(r.latency_ms.p95)}<td>${esc(r.degrade_rate)}<td>${esc(r.spend_usd)} / ${esc(r.budget_usd)}</tr>`).join('')}</tbody></table>`:'<p class=d-none>No seats.</p>';
 policyView.innerHTML=p.policy.length?p.policy.map(f=>`<section class=wide><h3>SEAT ${esc(f.faction_id)}</h3><p>In force: ${Object.keys(f.knobs).length?Object.entries(f.knobs).map(([k,v])=>esc(k)+' = '+esc(fmtv(v))).join(' // '):'Thinker defaults'}</p>${f.changes==='UNKNOWN'?'<p class=d-none>Change log: UNKNOWN (no decision log is configured, so no change was recorded).</p>':f.changes.length?`<table><thead><tr><th>Time<th>Turn<th>Knob<th>Old → new<th>Reason<th>Set by<th>Outcome</tr></thead><tbody>${f.changes.slice().reverse().map(c=>`<tr class="${c.outcome==='refused'?'bad':''}"><td>${esc(c.at)}<td>${esc(c.turn??'UNKNOWN')}<td>${esc(c.knob)}<td>${esc(fmtv(c.old))} → ${esc(fmtv(c.new))}<td>${esc(c.reason)}<td>${esc(c.set_by)}<td>${esc(c.outcome)}${c.refusal?': '+esc(c.refusal):''}</tr>`).join('')}</tbody></table>`:'<p class=d-none>No change recorded.</p>'}</section>`).join(''):'<p class=d-none>No seat has a policy.</p>'}catch(e){seatsView.textContent=policyView.textContent='Not readable with this token ('+e.message+').'}finally{setTimeout(loadConsole,5000)}}
-loadGlossary().then(()=>{refresh();loadEvals();loadStrategy();loadGraph('');startNow();loadConsole()});
+let copilotKey='';
+async function loadCopilot(){if(!TOKEN)return;try{
+const data=await consoleGet('/dashboard/api/copilot');
+const key=JSON.stringify([data.view,data.proposals.map(r=>[r.faction_id,r.id,r.proposal])]);
+if(key===copilotKey)return;copilotKey=key;copilotView.replaceChildren();
+if(!data.proposals.length){copilotView.textContent='No proposal is waiting. Silence uses the engine’s native fallback.';return}
+for(const row of data.proposals){
+ const card=document.createElement('section');
+ const title=document.createElement('h3');title.textContent='Seat '+row.faction_id+' // '+row.surface_id+' // turn '+row.turn;card.append(title);
+ const proposal=document.createElement('p');proposal.textContent='Proposal: '+(row.proposal.choices.map(c=>c.action_id+(c.reason?' — '+c.reason:'')).join('; ')||'Native fallback')+(row.proposal.notes?' // '+row.proposal.notes:'');card.append(proposal);
+ const deadline=document.createElement('p');deadline.className='copilot-deadline';deadline.dataset.until=String(Date.now()+row.remaining_s*1000);deadline.dataset.fallback=row.on_timeout;card.append(deadline);
+ if(data.can_review){
+  const select=document.createElement('select');select.setAttribute('aria-label','Override action');
+  select.style.cssText='width:100%;min-width:0;padding:6px;font:inherit';
+  for(const a of row.actions){const option=document.createElement('option');option.value=a.id;option.textContent=a.id+' // '+a.action;select.append(option)}
+  const reason=document.createElement('input');reason.placeholder='Override reason';reason.setAttribute('aria-label','Override reason');
+  reason.style.cssText='width:100%;min-width:0;padding:6px;font:inherit';
+  const controls=document.createElement('div');controls.style.cssText='display:grid;gap:8px';
+  const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px';
+  for(const [action,label] of [['approve','Approve proposal'],['override','Override'],['refuse','Refuse; use native fallback']]){
+   const button=document.createElement('button');button.textContent=label;button.onclick=async()=>{
+    for(const b of card.querySelectorAll('button'))b.disabled=true;
+    try{const response=await fetch('/dashboard/api/copilot/review',{method:'POST',headers:{'Content-Type':'application/json','X-NA-Seat':decodeURIComponent(TOKEN)},body:JSON.stringify({decision_id:row.id,action,action_id:select.value,reason:reason.value})});
+    const result=await response.json();if(!response.ok)throw new Error(result.detail||response.status);
+    copilotStatus.textContent=result.outcome?JSON.stringify(result.outcome):result.status;
+    }catch(e){copilotStatus.textContent='Review was not accepted: '+e.message}finally{for(const b of card.querySelectorAll('button'))b.disabled=Date.now()>=Number(deadline.dataset.until);loadCopilot()}
+   };button.style.padding='6px 10px';actions.append(button)
+  }controls.append(select,reason,actions);card.append(controls)
+ }else{const note=document.createElement('p');note.textContent='Spectator view: read only.';card.append(note)}
+ copilotView.append(card)
+}
+}catch(e){copilotKey='';copilotView.textContent='Copilot is not readable with this token ('+e.message+').'}}
+loadGlossary().then(()=>{refresh();loadEvals();loadStrategy();loadGraph('');startNow();loadConsole();loadCopilot()});
+setInterval(loadCopilot,5000);
+setInterval(()=>{for(const el of document.querySelectorAll('.copilot-deadline')){const remaining=Math.max(0,Math.ceil((Number(el.dataset.until)-Date.now())/1000));el.textContent='Review window: '+remaining+' s. On timeout: '+el.dataset.fallback;if(!remaining)for(const button of el.parentElement.querySelectorAll('button'))button.disabled=true}},250);
 </script></body></html>"""
