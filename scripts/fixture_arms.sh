@@ -20,6 +20,14 @@ if [ -z "$THINKER_DIR" ]; then
   exit 2
 fi
 
+# The practice runner supplies its budget minus cleanup time. Plain arms retain
+# the historical finite limit unless the caller explicitly chooses another one.
+arm_timeout="${FIXTURE_ARM_TIMEOUT_SECONDS:-900}"
+if [[ ! "$arm_timeout" =~ ^[1-9][0-9]*$ ]]; then
+  echo "FIXTURE_ARM_TIMEOUT_SECONDS must be a positive whole number" >&2
+  exit 2
+fi
+
 # Practice must select its faction before starting any game process.
 stats_command=move-stats
 if [ "${NA_PRACTICE_SKILL+x}" ]; then
@@ -92,7 +100,7 @@ for arm in "$@"; do
   owned_prefix="$arm_prefix"
   ( cd "$NA" && exec env SMAC_PLAY_DIR="$G" NA_WINEPREFIX="$arm_prefix" \
       THINKER_DIR="$THINKER_DIR" \
-      NA_SAVE="evals/fixtures/$FIX.sav" NA_EXIT_TURN=999 NA_TIMEOUT=900 \
+      NA_SAVE="evals/fixtures/$FIX.sav" NA_EXIT_TURN=999 NA_TIMEOUT="$arm_timeout" \
       NA_AUTO_TURN= \
       setsid ./scripts/play-thinker.sh headless ) > "/tmp/arm-$label.log" 2>&1 &
   game_pid=$!
@@ -123,7 +131,7 @@ for arm in "$@"; do
     command_result "$setup" || { echo "arm setup unanswered" >&2; exit 1; }
     echo "    setup -> $(cat "$G/na-command-result" 2>/dev/null | head -c 120)"
   fi
-  ( cd "$NA" && exec setsid python3 scripts/drive-unattended.py "$G" "/tmp/arm-$label-turns.log" 900 \
+  ( cd "$NA" && exec setsid python3 scripts/drive-unattended.py "$G" "/tmp/arm-$label-turns.log" "$arm_timeout" \
       --no-viability ) > /dev/null 2>&1 &
   driver_pid=$!
   owned_groups+=("$driver_pid")

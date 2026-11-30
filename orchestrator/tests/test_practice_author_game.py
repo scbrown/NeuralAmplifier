@@ -176,6 +176,32 @@ def test_the_game_host_runner_needs_the_explicit_flag(tmp_path) -> None:
         GameHostTrialRunner(tmp_path)
 
 
+@pytest.mark.parametrize("bad", [0, -1, 60, float("nan"), float("inf"), True])
+def test_game_host_timeout_reserves_finite_cleanup_time(tmp_path, bad) -> None:
+    with pytest.raises(ValueError, match="timeout must be finite"):
+        GameHostTrialRunner(tmp_path, enabled=True, timeout=bad)
+
+
+def test_long_arm_budget_reaches_controls_and_candidate(tmp_path) -> None:
+    seen = []
+    stub = StubProcess()
+
+    def run(argv, env, timeout):
+        seen.append((env["FIXTURE_ARM_TIMEOUT_SECONDS"], timeout))
+        return stub(argv, env, timeout)
+
+    runner = GameHostTrialRunner(
+        tmp_path,
+        turns=2,
+        enabled=True,
+        timeout=2400.75,
+        run=run,
+        env={"FIXTURE_ARM_TIMEOUT_SECONDS": "900"},
+    )
+    runner.run(_skill(CHECK), Seed("m1_turn40", "paid"))
+    assert seen == [("2340", 2400.75)] * 3  # two controls, then the candidate
+
+
 def test_the_argv_is_one_fixture_arms_invocation(tmp_path) -> None:
     stub = StubProcess()
     runner = GameHostTrialRunner(
