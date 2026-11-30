@@ -18,6 +18,7 @@ EOF
 cat > "$TMP/repo/scripts/play-thinker.sh" <<'EOF'
 #!/usr/bin/env bash
 [ -z "$NA_AUTO_TURN" ] || exit 2
+printf 'game-timeout:%s\n' "$NA_TIMEOUT" >> "$FIXTURE_EVENTS"
 exec python3 - "$SMAC_PLAY_DIR" <<'PY'
 import json, os, signal, sys, time
 from pathlib import Path
@@ -58,7 +59,9 @@ import os, signal, sys, time
 from pathlib import Path
 Path(sys.argv[1], 'driver-started').touch()
 Path(sys.argv[1], 'na-practice-decisions.jsonl').write_text('')
-with open(os.environ['FIXTURE_EVENTS'], 'a') as stream: stream.write('driver-start\n')
+with open(os.environ['FIXTURE_EVENTS'], 'a') as stream:
+    stream.write('driver-start\n')
+    stream.write('driver-timeout:' + sys.argv[3] + '\n')
 def stop(*_):
     with open(os.environ['FIXTURE_EVENTS'], 'a') as stream: stream.write('driver-term\n')
     sys.exit(0)
@@ -80,6 +83,8 @@ grep -q '^game-term$' "$events"
 grep -q '^driver-term$' "$events"
 grep -q ' -k$' "$events"
 grep -q ' -w$' "$events"
+grep -q '^game-timeout:900$' "$events"
+grep -q '^driver-timeout:900$' "$events"
 # Practice reseeds after the baseline and before setup or driver; plain arms do neither.
 ! grep -q '^reseed' "$events"
 ! grep -q 'reseed=' "$TMP/output"
@@ -113,5 +118,15 @@ grep -q 'already live' "$TMP/refused"
 kill "$foreign_game"; wait "$foreign_game" 2>/dev/null || true; foreign_game=""
 # A stale result alone is not treated as a live game; an answering command is.
 rm -f "$TMP/play/driver-started"
-run_fixture 'again:' >/dev/null
+FIXTURE_ARM_TIMEOUT_SECONDS=2340 run_fixture 'again:' >/dev/null
+grep -q '^game-timeout:2340$' "$events"
+grep -q '^driver-timeout:2340$' "$events"
+for bad in 0 -1 infinite 1.5; do
+  : > "$events"
+  if FIXTURE_ARM_TIMEOUT_SECONDS="$bad" run_fixture 'invalid:' > "$TMP/invalid" 2>&1; then
+    echo 'invalid arm timeout was accepted' >&2; exit 1
+  fi
+  grep -q 'must be a positive whole number' "$TMP/invalid"
+  [ ! -s "$events" ] # refusal precedes any game/driver/wineserver command
+done
 printf 'fixture arms baseline, owned prefix reap and live-game refusal: ok\n'
