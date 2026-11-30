@@ -69,14 +69,14 @@ class CopilotBrain:
             pending = self.queue.post(world_view)
         except QueueFull as exc:
             raise CopilotError(f"copilot review queue full: {exc}", proposal) from exc
-        review = Review(pending, proposal, time.monotonic() + remaining)
+        review = Review(pending, proposal, started + allowance)
         with self._lock:
             self._reviews[pending.id] = review
         self._current.pending = pending
         try:
             return self.queue.await_answer(
                 pending,
-                remaining,
+                max(0.0, review.deadline - time.monotonic()),
                 reason="copilot review timed out; native fallback, no proposal applied",
             )
         except Unanswered as exc:
