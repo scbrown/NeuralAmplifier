@@ -523,7 +523,7 @@ The runner requires this evidence and fills `TrialReport.orders`; a missing or m
 line is a host error. Passthrough controls must answer zero decisions. Non-practice arms
 write no practice file and print no decisions line.
 
-The game-host runner's `timeout` must be finite and greater than 60 seconds. It
+The game-host runner's `timeout` must be finite and at least 61 seconds. It
 passes the whole-second budget minus 60 seconds to both the game and unattended
 driver, reserving cleanup time before its outer deadline. A longer trial therefore
 does not silently retain the old 900-second game limit. Standalone

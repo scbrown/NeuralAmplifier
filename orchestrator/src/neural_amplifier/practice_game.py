@@ -178,8 +178,8 @@ class GameHostTrialRunner:
             raise ValueError(f"turns must be a whole number >= 1, not {turns!r}")
         if isinstance(controls, bool) or not isinstance(controls, int) or controls not in (1, 2):
             raise ValueError("controls must be 1 or 2")
-        if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 60:
-            raise ValueError("timeout must be finite and greater than 60 seconds for cleanup")
+        if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout < 61:
+            raise ValueError("timeout must be finite and at least 61 seconds for cleanup")
         self.control_count = controls
         self.play_dir = Path(play_dir)
         self.turns = turns
