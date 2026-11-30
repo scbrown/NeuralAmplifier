@@ -11,6 +11,12 @@
   ],
   "runs": [
     {
+      "id": "practice-headroom-20261130",
+      "tables": ["matched defensive-production headroom across three saved states"],
+      "derives": [["evals/runs/practice-headroom-20261130/score.py"]],
+      "retained": "All 90 numeric samples, exact policy code, decision summaries, source pins and fixture hashes. Game assets and save bytes stay outside the repository. Three states from one map, zero model calls; no verified-skill acceptance."
+    },
+    {
       "id": "na-context-isolation",
       "tables": [
         "one paired CLI context-isolation control, not gameplay strength"
