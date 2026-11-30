@@ -148,12 +148,12 @@ class Run:
 
 #: Faction ids a seat can name. 0 is the native-life "faction" and never a player.
 SEAT_IDS = range(1, 8)
-SEAT_KEYS = {"principal", "strategist", "reflex", "model", "budget_usd"}
+SEAT_KEYS = {"principal", "strategist", "reflex", "model", "budget_usd", "copilot_proposer"}
 STRATEGISTS = {"agent", "human", "none"}
-REFLEXES = {"scripted", "claude", "claude-code", "agent"}
+REFLEXES = {"scripted", "claude", "claude-code", "agent", "copilot"}
 #: Reflex kinds the design names but no slice has built yet. Refused rather than accepted as a
 #: label that routes nothing, and the message names the slice that builds each (aegis-8fye.3).
-UNBUILT_REFLEXES = {"skills": "aegis-8fye.5", "policy": "aegis-8fye.6", "copilot": "aegis-8fye.4"}
+UNBUILT_REFLEXES = {"skills": "aegis-8fye.5", "policy": "aegis-8fye.6"}
 
 
 @dataclass(frozen=True)
@@ -167,6 +167,7 @@ class Seat:
     strategist: str = "none"
     model: str | None = None
     budget_usd: float | None = None
+    copilot_proposer: str = "scripted"
 
 
 def _seat_id(key: str) -> int:
@@ -211,7 +212,12 @@ def _seat(key: str, fid: int, body: object) -> Seat:
         if isinstance(budget, bool) or not isinstance(budget, int | float) or budget < 0:
             raise ConfigError(f"{where}: budget_usd must be a number >= 0")
         budget = float(budget)
-    return Seat(fid, principal, reflex, strategist, model, budget)
+    proposer = body.get("copilot_proposer", "scripted")
+    if not isinstance(proposer, str) or proposer not in {"scripted", "claude", "claude-code"}:
+        raise ConfigError(f"{where}: copilot_proposer must be scripted, claude or claude-code")
+    if "copilot_proposer" in body and reflex != "copilot":
+        raise ConfigError(f"{where}: copilot_proposer requires reflex = 'copilot'")
+    return Seat(fid, principal, reflex, strategist, model, budget, proposer)
 
 
 def parse_seats(table: dict[str, Any]) -> dict[int, Seat]:
