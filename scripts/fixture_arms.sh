@@ -35,6 +35,7 @@ if [ "${NA_PRACTICE_SKILL+x}" ]; then
     echo "NA_PRACTICE_FACTION is required in a practice arm (0..7)" >&2
     exit 2
   fi
+  python3 "$NA/scripts/fixture-runtime.py" practice-routing "$G/thinker.ini" "$NA_PRACTICE_FACTION"
   stats_command="faction-metrics $NA_PRACTICE_FACTION"
   rng_seed=$(python3 "$NA/scripts/fixture-runtime.py" rng-seed "$NA/evals/fixtures/$FIX.json")
 fi

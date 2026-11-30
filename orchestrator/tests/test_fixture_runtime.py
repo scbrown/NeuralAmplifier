@@ -16,6 +16,42 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "fixture-runtime.py"
 
+
+def _practice_routing(tmp_path, text, faction=1):
+    path = tmp_path / "thinker.ini"
+    path.write_text(text)
+    return subprocess.run(
+        [sys.executable, "-I", str(SCRIPT), "practice-routing", str(path), str(faction)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+@pytest.mark.parametrize("faction", [0, 1, 7])
+def test_practice_routes_only_the_measured_faction(tmp_path, faction):
+    text = (
+        "[thinker]\nskip_faction=0\nskip_faction=1\n"
+        f"llm_factions={1 << faction} ; measured faction\n"
+        "llm_endpoint=http://127.0.0.1:8000/\n"
+    )
+    assert _practice_routing(tmp_path, text, faction).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[DEFAULT]\nllm_factions=2\nllm_endpoint=http://127.0.0.1:8000\n[thinker]\n",
+        "[thinker]\nLLM_FACTIONS=2\nllm_endpoint=http://127.0.0.1:8000\n",
+        "[thinker]\nllm_factions=2\nllm_endpoint=http://127.0.0.1:8000/decide\n",
+    ],
+)
+def test_practice_refuses_routing_the_engine_will_not_use(tmp_path, text):
+    result = _practice_routing(tmp_path, text)
+    assert result.returncode != 0
+    assert "practice routing refused" in result.stderr
+
+
 MENU = {
     "command": "game-state",
     "detail": "state=0x0 done=0 halted=1 turn=0 player=0 map_seed=24262 victory=none "

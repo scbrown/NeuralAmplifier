@@ -1,11 +1,43 @@
 #!/usr/bin/env python3
 """Read fixture start turns and detect a live game in an owned Wine prefix."""
 
+import configparser
 import json
 import os
 import re
 import sys
 from pathlib import Path
+
+
+def practice_routing(path: Path, faction: int) -> None:
+    """Refuse an arm whose engine cannot reach its owned practice brain."""
+    text = path.read_text(encoding="utf-8")
+    config = configparser.ConfigParser(
+        interpolation=None, inline_comment_prefixes=(";", "#"), strict=False
+    )
+    config.read_string(text)
+    # Thinker legitimately repeats other keys (e.g. skip_faction). Routing must
+    # still be unambiguous rather than depending on parser-specific precedence.
+    section = ""
+    seen = set()
+    for line in text.splitlines():
+        header = re.match(r"\s*\[([^]]+)\]", line)
+        if header:
+            section = header[1]
+        key = re.match(r"\s*(llm_factions|llm_endpoint)\s*=", line)
+        if section == "thinker" and key:
+            name = key[1].lower()
+            if name in seen:
+                raise ValueError(f"duplicate {name}")
+            seen.add(name)
+    if seen != {"llm_factions", "llm_endpoint"}:
+        raise ValueError("set llm_factions and llm_endpoint explicitly in [thinker]")
+    expected = 1 << faction
+    if config.getint("thinker", "llm_factions") != expected:
+        raise ValueError(f"practice requires llm_factions={expected} for faction {faction}")
+    endpoint = config.get("thinker", "llm_endpoint").strip().rstrip("/")
+    if endpoint != "http://127.0.0.1:8000":
+        raise ValueError("practice requires llm_endpoint=http://127.0.0.1:8000")
 
 
 def start_turn(path: Path) -> int:
@@ -93,7 +125,12 @@ def live_game(prefix: str) -> bool:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "start-turn":
+    if sys.argv[1] == "practice-routing":
+        try:
+            practice_routing(Path(sys.argv[2]), int(sys.argv[3]))
+        except (OSError, ValueError, configparser.Error) as exc:
+            raise SystemExit(f"practice routing refused: {exc}") from None
+    elif sys.argv[1] == "start-turn":
         print(start_turn(Path(sys.argv[2])))
     elif sys.argv[1] == "rng-seed":
         print(rng_seed(Path(sys.argv[2])))

@@ -534,7 +534,11 @@ overrides both inner limits and must be a positive whole number.
 `fixture_arms.sh` samples the read-only Thinker command
 `faction-metrics $NA_PRACTICE_FACTION` in practice arms. Set `NA_PRACTICE_FACTION=<0..7>`;
 a missing or invalid faction refuses the arm before launch, and a failed command result is a
-host error. This requires a Thinker build with `faction-metrics` support. The baseline is
+host error. Before launching, the play directory's `thinker.ini` must route exactly that
+faction (`llm_factions=1 << faction`) to `http://127.0.0.1:8000`, the arm's owned
+orchestrator. Missing or mismatched routing is refused: sampling the right faction while
+its decisions go elsewhere cannot measure a skill. Non-practice arms retain their configured
+routing. This requires a Thinker build with `faction-metrics` support. The baseline is
 sampled at the fixture's start turn before any decision or turn advance, using the same
 instrument as every later row. The stats line carries the result's turn and engine-reported
 faction metrics directly, with no HTTP sampling or dependency on prior world views.

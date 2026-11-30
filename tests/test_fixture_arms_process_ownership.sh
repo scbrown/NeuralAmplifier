@@ -90,6 +90,7 @@ grep -q '^driver-timeout:900$' "$events"
 ! grep -q 'reseed=' "$TMP/output"
 rm -f "$TMP/play/driver-started"
 : > "$events"
+printf '[thinker]\nskip_faction=0\nskip_faction=1\nllm_factions=2\nllm_endpoint=http://127.0.0.1:8000\n' > "$TMP/play/thinker.ini"
 NA_PRACTICE_SKILL=candidate NA_PRACTICE_FACTION=1 NA_FIXTURE_RNG_SEED=1 \
   run_fixture 'practice:setup-test' > "$TMP/practice"
 grep -q '^    reseed=1$' "$TMP/practice"
@@ -107,6 +108,33 @@ if NA_PRACTICE_SKILL=candidate NA_PRACTICE_FACTION=1 RESEED_REFUSE=1 \
 fi
 grep -q 'arm reseed refused: unknown command' "$TMP/reseed-refused"
 ! grep -q '^driver-start$' "$events"
+# A copied game can route the wrong faction or another orchestrator. Refuse before
+# any cleanup, game, driver or Wine command, rather than returning vacuous evidence.
+for setting in 'llm_factions=128' 'llm_factions=254' 'llm_factions=oops' 'llm_endpoint=http://127.0.0.1:8095'; do
+  printf '[thinker]\nllm_factions=2\nllm_endpoint=http://127.0.0.1:8000\n' > "$TMP/play/thinker.ini"
+  key="${setting%%=*}"
+  sed -i "s|^$key=.*|$setting|" "$TMP/play/thinker.ini"
+  : > "$events"
+  if NA_PRACTICE_SKILL=candidate NA_PRACTICE_FACTION=1 run_fixture 'invalid:' > "$TMP/routing" 2>&1; then
+    echo 'invalid practice routing was accepted' >&2; exit 1
+  fi
+  grep -q 'practice routing refused' "$TMP/routing"
+  [ ! -s "$events" ]
+done
+printf '[thinker]\nllm_factions=2\nllm_factions=128\nllm_endpoint=http://127.0.0.1:8000\n' > "$TMP/play/thinker.ini"
+: > "$events"
+if NA_PRACTICE_SKILL=candidate NA_PRACTICE_FACTION=1 run_fixture 'invalid:' > "$TMP/routing" 2>&1; then
+  echo 'ambiguous practice routing was accepted' >&2; exit 1
+fi
+grep -q 'duplicate llm_factions' "$TMP/routing"
+[ ! -s "$events" ]
+rm "$TMP/play/thinker.ini"
+: > "$events"
+if NA_PRACTICE_SKILL=candidate NA_PRACTICE_FACTION=1 run_fixture 'invalid:' > "$TMP/routing" 2>&1; then
+  echo 'missing practice routing was accepted' >&2; exit 1
+fi
+grep -q 'practice routing refused' "$TMP/routing"
+[ ! -s "$events" ]
 # A game in the SAME prefix is refused, while a foreign prefix survives cleanup.
 WINEPREFIX="$TMP/../lad1/wine" bash -c 'exec -a terranx.exe sleep 30' & foreign_game=$!
 sleep .05
