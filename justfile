@@ -448,3 +448,14 @@ practice-prereg cmd="test" results="evals/runs/practice-headroom-20261130/result
         historical) python3 evals/prereg/score_practice.py --slice9 "{{results}}" ;;
         *) echo 'Use test, score, or historical'; exit 2 ;;
     esac
+
+# Release automation: offline tests or inspect the next release plan.
+release cmd="test":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{cmd}}" in
+        test) python3 -m unittest discover -s scripts/tests -p 'test_release*.py' ;;
+        plan) python3 scripts/release_prepare.py plan ;;
+        lint) go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/ci.yml .github/workflows/release.yml .github/workflows/release-prepare.yml ;;
+        *) echo "Unknown release command: {{cmd}}" >&2; exit 1 ;;
+    esac
