@@ -1,6 +1,8 @@
 # Preregistration: never hurry, 2026-12-02
 
-Status: **fixed before running; NOT RUN** (amended once before any arm; see Amendment 1). The adjacent
+Status: **RUN 2026-12-02; not a test of the hypothesis.** The policy never ran: it reads `surface`, but
+on_decision receives `surface_id` (see [the run](../runs/practice-never-hurry-20261202/README.md)).
+Superseded by [v2](2026-12-02-practice-never-hurry-v2.md). Amended once before any arm; see Amendment 1. The adjacent
 [specification](2026-12-02-practice-never-hurry.json) fixes the single hypothesis,
 inputs and decision rule. This is a handwritten policy trial with zero model
 calls; it does not start the authored practice loop.

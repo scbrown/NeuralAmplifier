@@ -93,11 +93,15 @@ def main():
     parser.add_argument(
         "--slice9", action="store_true", help="Historical 15-sample regression only"
     )
+    parser.add_argument(
+        "--spec", type=Path, default=SPEC, help="Preregistration spec (default: the first one)"
+    )
     args = parser.parse_args()
     scorer = score_slice9 if args.slice9 else score
     print(
         json.dumps(
-            scorer(json.loads(args.results.read_text()), json.loads(SPEC.read_text())), indent=2
+            scorer(json.loads(args.results.read_text()), json.loads(args.spec.read_text())),
+            indent=2,
         )
     )
 

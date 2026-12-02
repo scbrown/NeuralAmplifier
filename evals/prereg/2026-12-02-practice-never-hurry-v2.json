@@ -1,0 +1,70 @@
+{
+  "id": "2026-12-02-practice-never-hurry-v2",
+  "status": "preregistered-not-run",
+  "hypothesis": "Choosing Do not hurry whenever offered increases terminal energy reserves versus passthrough by at least one on every fixture after 15 elapsed turns.",
+  "metric": "energy_reserves",
+  "margin": 1,
+  "samples_per_arm": 16,
+  "elapsed_turns": 15,
+  "measured_faction": 1,
+  "llm_factions": 2,
+  "model_calls": 0,
+  "arm_order": [
+    "control",
+    "policy"
+  ],
+  "arms": {
+    "control": "passthrough",
+    "policy": "On base.hurry (WorldView field surface_id) select the first offered action whose action is exactly Do not hurry; otherwise return None. All other surfaces return None. Never synthesize an action ID."
+  },
+  "fixtures": [
+    {
+      "fixture": "frozen-pod-seed1",
+      "fixture_sha256": "b8dfe7b037f007e19f98832a2716d4ebe720e90fc4db27e028157a633d463091",
+      "rng_reseed": 1
+    },
+    {
+      "fixture": "frozen-pod-t37",
+      "fixture_sha256": "3be3b379f4ec07749414bf5b4e24b8cfa265b24077375a006880a1450e9bb99b",
+      "rng_reseed": 1
+    },
+    {
+      "fixture": "frozen-pod-t40",
+      "fixture_sha256": "8e204d84b4958f9758a33aa7f5c33644d5c67dbf83ae78db7c38d2cef1a98c98",
+      "rng_reseed": 1
+    }
+  ],
+  "source": {
+    "neural_amplifier_commit": "31097d216e760d431c3a04888f38649511fa6f9a",
+    "thinker_commit": "97a644e831b544864373d413bb8c62a4aec528cc",
+    "thinker_dll_sha256": "c32baa01d415b0edcc8ebb7fc8d7d9e5b958e3b6c5383b1d2decded95fc3d6ed",
+    "driver_sha256": "9c8c5d1749d4c5bf4fba9035e4d8fc8b12d7f763f5cc9ef0409247d2d0d3f3a3"
+  },
+  "outer_timeout_seconds": 2400,
+  "inner_timeout_seconds": 2340,
+  "required_arm_status": "complete",
+  "strict_secondary_metrics": [
+    "military_units",
+    "pop_total",
+    "base_count"
+  ],
+  "stopping": "Exactly six serial arms, no interim efficacy scoring, no retries or replacements; any invalid arm makes the whole trial INVALID.",
+  "start_turns": [
+    32,
+    37,
+    40
+  ],
+  "policy_code": "def on_decision(view):\n    if view.get(\"surface_id\") != \"base.hurry\":\n        return None\n    for action in view.get(\"action_space\", []):\n        if action.get(\"action\") == \"Do not hurry\":\n            return choose(action[\"id\"], \"preregistered never hurry\")\n    return None\n",
+  "supersedes": {
+    "id": "2026-12-02-practice-never-hurry",
+    "why": "v1 ran with an inert policy: its code read view['surface'], but on_decision receives WorldView.model_dump(), whose field is surface_id. Every arm pair was byte-identical; see evals/runs/practice-never-hurry-20261202."
+  },
+  "source_archive_sha256": "a6e66d5ff5586dcef6adabeb05981c63284621c8ad7c0ec98de7b40ca2192e1f",
+  "positive_control": {
+    "world_view": "orchestrator/tests/fixtures/captured/base_hurry_turn42.json",
+    "world_view_sha256": "91ff66a127030ee16d43cf3580f370f063b3e5989c5efd8cfa43a7bb015ff68e",
+    "expected_action_id": "hurry:none",
+    "rule": "Before any arm, the driver replays this captured WorldView from the pinned source through PracticeBrain (as the service builds it). The policy must answer expected_action_id and passthrough must fall through, or the driver refuses to start."
+  },
+  "treatment_rule": "A policy arm is complete only if base.hurry offered Do not hurry at least once and the policy answered every such offer with that action, kept; zero answers on offered target decisions, any missed offer, or any answer outside the target makes the arm INVALID. A control arm that answers any decision is INVALID."
+}
