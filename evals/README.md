@@ -176,3 +176,10 @@ a pin it reports Jev unavailable and scores the existing arms as before. A score
 pin alone establishes no citation result: collect the brain answers before drawing
 conclusions. Jev scores are fractional positions on the described rubric, following
 the [TypeSafe Score contract](https://docs.typesafe.ai/primitives/score).
+
+## Preregistered practice trial
+
+The [never-hurry preregistration](prereg/2026-12-02-practice-never-hurry.md) fixes
+one energy hypothesis, six arms and the strict every-fixture margin before any
+new run. It is NOT RUN. Use `just practice-prereg test` for synthetic scoring
+checks and `just practice-prereg historical` for the negative prior-run regression.
