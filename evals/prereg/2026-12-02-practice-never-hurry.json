@@ -1,0 +1,58 @@
+{
+  "id": "2026-12-02-practice-never-hurry",
+  "status": "preregistered-not-run",
+  "hypothesis": "Choosing Do not hurry whenever offered increases terminal energy reserves versus passthrough by at least one on every fixture after 15 elapsed turns.",
+  "metric": "energy_reserves",
+  "margin": 1,
+  "samples_per_arm": 16,
+  "elapsed_turns": 15,
+  "measured_faction": 1,
+  "llm_factions": 2,
+  "model_calls": 0,
+  "arm_order": [
+    "control",
+    "policy"
+  ],
+  "arms": {
+    "control": "passthrough",
+    "policy": "On base.hurry select the first offered action whose action is exactly Do not hurry; otherwise return None. All other surfaces return None. Never synthesize an action ID."
+  },
+  "fixtures": [
+    {
+      "fixture": "frozen-pod-seed1",
+      "fixture_sha256": "b8dfe7b037f007e19f98832a2716d4ebe720e90fc4db27e028157a633d463091",
+      "rng_reseed": 1
+    },
+    {
+      "fixture": "frozen-pod-t37",
+      "fixture_sha256": "3be3b379f4ec07749414bf5b4e24b8cfa265b24077375a006880a1450e9bb99b",
+      "rng_reseed": 1
+    },
+    {
+      "fixture": "frozen-pod-t40",
+      "fixture_sha256": "8e204d84b4958f9758a33aa7f5c33644d5c67dbf83ae78db7c38d2cef1a98c98",
+      "rng_reseed": 1
+    }
+  ],
+  "source": {
+    "neural_amplifier_commit": "31097d216e760d431c3a04888f38649511fa6f9a",
+    "thinker_commit": "97a644e831b544864373d413bb8c62a4aec528cc",
+    "thinker_dll_sha256": "c32baa01d415b0edcc8ebb7fc8d7d9e5b958e3b6c5383b1d2decded95fc3d6ed",
+    "driver_sha256": "e70ecdce89c1a9b4ff4d252b52baa96ec2b84195fc52c920985848de9a6263c8"
+  },
+  "outer_timeout_seconds": 2400,
+  "inner_timeout_seconds": 2340,
+  "required_arm_status": "complete",
+  "strict_secondary_metrics": [
+    "military_units",
+    "pop_total",
+    "base_count"
+  ],
+  "stopping": "Exactly six serial arms, no interim efficacy scoring, no retries or replacements; any invalid arm makes the whole trial INVALID.",
+  "start_turns": [
+    32,
+    37,
+    40
+  ],
+  "policy_code": "def on_decision(view):\n    if view.get(\"surface\") != \"base.hurry\":\n        return None\n    for action in view.get(\"action_space\", []):\n        if action.get(\"action\") == \"Do not hurry\":\n            return choose(action[\"id\"], \"preregistered never hurry\")\n    return None\n"
+}

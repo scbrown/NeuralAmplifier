@@ -56,6 +56,8 @@ jobs:
           uv run ruff format --check .
           uv run mypy
           uv run pytest
+      - name: Offline practice preregistration scorer
+        run: python3 -m unittest discover -s evals/prereg -p 'test_*.py'
 
   thinker-dll:
     name: Thinker adapter (MinGW cross-compile)

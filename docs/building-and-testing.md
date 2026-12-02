@@ -193,3 +193,12 @@ control views per surface and seed, and candidate action labels. The author sees
 control examples under a 2,500-character cap, plus counted candidate choices and metric deltas
 against control. Older logs produce no examples and still parse. The game-free orchestrator
 suite tests this feedback path, including the bounds and legacy report serialization.
+
+## Offline practice preregistration
+
+`just practice-prereg test` runs synthetic endpoint and invalid-arm checks without
+a game or model. `just practice-prereg historical` reproduces the published
+negative headroom result. `just practice-prereg score path/to/results.json` scores
+the fixed 16-sample never-hurry trial; the
+[preregistration](https://github.com/scbrown/NeuralAmplifier/blob/main/evals/prereg/2026-12-02-practice-never-hurry.md)
+defines the inputs, operational validity checks and strict per-fixture margin.

@@ -437,3 +437,14 @@ jev-ranking:
 # Focused, game-free practice integration checks.
 practice-check:
     cd orchestrator && uv run pytest -q tests/test_practice_author_game.py tests/test_practice_skill_service.py tests/test_practice_observed.py tests/test_skill_service.py
+
+# Offline preregistered practice scorer; no game or model calls
+practice-prereg cmd="test" results="evals/runs/practice-headroom-20261130/results.json":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{cmd}}" in
+        test) python3 -m unittest discover -s evals/prereg -p 'test_*.py' ;;
+        score) python3 evals/prereg/score_practice.py "{{results}}" ;;
+        historical) python3 evals/prereg/score_practice.py --slice9 "{{results}}" ;;
+        *) echo 'Use test, score, or historical'; exit 2 ;;
+    esac
