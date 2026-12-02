@@ -17,6 +17,7 @@ class ScoringTests(unittest.TestCase):
         self.data["preregistration"] = self.spec["id"]
         self.data["policy_code"] = self.spec["policy_code"]
         self.data["configuration"]["samples_per_arm"] = 16
+        self.data["source"] = dict(self.spec["source"])
         for pair in self.data["pairs"]:
             for arm in ("control", "policy"):
                 rows = pair[arm]["samples"]
@@ -49,6 +50,7 @@ class ScoringTests(unittest.TestCase):
             lambda d: d["pairs"][0].update(rng_reseed=2),
             lambda d: d["pairs"][0].update(fixture_sha256="wrong"),
             lambda d: d["source"].update(neural_amplifier_commit="wrong"),
+            lambda d: d["source"].update(driver_sha256=self.spec["slice9_driver_sha256"]),
             lambda d: d["configuration"].update(model_calls=1),
         ]
         for mutate in mutations:

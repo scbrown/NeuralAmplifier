@@ -1,6 +1,6 @@
 # Preregistration: never hurry, 2026-12-02
 
-Status: **fixed before running; NOT RUN**. The adjacent
+Status: **fixed before running; NOT RUN** (amended once before any arm; see Amendment 1). The adjacent
 [specification](2026-12-02-practice-never-hurry.json) fixes the single hypothesis,
 inputs and decision rule. This is a handwritten policy trial with zero model
 calls; it does not start the authored practice loop.
@@ -110,3 +110,22 @@ its 14-advance retrospective profile and reproduces NEGATIVE, with military
 It supplies completion status only for that archived run, whose published README
 records completion. It is not evidence for the next policy. Synthetic tests
 cover exact-margin success, a single-fixture failure and invalid-arm handling.
+
+## Amendment 1, 2026-12-02, before any arm
+
+The specification's `driver_sha256` was copied from slice 9, so it named the slice 9
+driver. That driver fixes 15 samples and the defensive-unit policy, so it cannot run
+this trial, and the scorer requires the recorded source to equal the specification.
+Following the rule above, the pin is amended **before launching any arm**. It now
+names this trial's driver, which runs the specification's exact policy bytes with 16
+samples. The driver refuses to start unless the landed specification's policy
+bytes, timeouts and fixture hashes match, along with the thinker commit, the DLL
+hash, the pinned source tree and the driver's own hash. It records an arm as
+`complete` only after the operational checks listed above. It stops at the first
+invalid arm.
+
+No other field changed: hypothesis, arms, fixtures, samples, metric, margin, stopping
+and exclusion rules are as originally fixed. The slice 9 driver hash is kept as
+`slice9_driver_sha256`. The retrospective `historical` profile uses it, so the
+archived run still reproduces NEGATIVE, while scoring that run under this trial's
+profile stays INVALID.
