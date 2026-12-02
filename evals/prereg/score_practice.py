@@ -76,7 +76,9 @@ def score(data, spec):
 def score_slice9(data, spec):
     """Explicit retrospective profile; never treats 14 advances as the next trial."""
     historical = copy.deepcopy(data)
-    profile = dict(spec, samples_per_arm=15)
+    # Slice 9 ran under its own driver; the amended spec pins the never-hurry driver.
+    source = dict(spec["source"], driver_sha256=spec["slice9_driver_sha256"])
+    profile = dict(spec, samples_per_arm=15, source=source)
     for pair in historical.get("pairs", []):
         for arm in ("control", "policy"):
             pair[arm]["status"] = "complete"
