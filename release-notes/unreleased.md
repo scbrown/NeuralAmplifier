@@ -6,7 +6,8 @@ below against the code it ships.
 
 ## Changes
 
-No changes recorded yet.
+Release preparation now maintains one reviewed version-and-notes PR, then tags
+and publishes the merged version through the release workflow.
 
 ## Not tested for this release
 

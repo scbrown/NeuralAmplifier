@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+  workflow_dispatch:
   pull_request:
     branches: [main]
 
@@ -56,6 +57,8 @@ jobs:
           uv run ruff format --check .
           uv run mypy
           uv run pytest
+      - name: Release automation tests
+        run: python3 -m unittest discover -s scripts/tests -p 'test_release*.py'
       - name: Offline practice preregistration scorer
         run: python3 -m unittest discover -s evals/prereg -p 'test_*.py'
 

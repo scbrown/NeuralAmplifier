@@ -1,0 +1,86 @@
+name: Prepare release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Serialize branch updates and tagging. Never cancel a publishing run.
+concurrency:
+  group: release-prepare
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+      - name: Plan from current main and its release tags
+        id: plan
+        run: python3 scripts/release_prepare.py plan >> "$GITHUB_OUTPUT"
+      - name: Prepare version and notes
+        if: steps.plan.outputs.mode == 'prepare'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          python3 scripts/release_prepare.py prepare --tag "$TAG"
+          cd orchestrator
+          uv lock
+      - uses: peter-evans/create-pull-request@v7
+        if: steps.plan.outputs.mode == 'prepare'
+        id: pr
+        with:
+          branch: release/prepare
+          base: main
+          title: 'release: prepare ${{ steps.plan.outputs.tag }}'
+          commit-message: 'chore(release): prepare ${{ steps.plan.outputs.tag }}'
+          author: 'github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>'
+          add-paths: |
+            orchestrator/pyproject.toml
+            orchestrator/uv.lock
+            release-notes
+          body: |
+            Automated release preparation. Review the version and release notes,
+            wait for all CI checks, then merge to authorize publication.
+            This PR is never automatically merged.
+      # GITHUB_TOKEN branch writes cannot start push workflows. Dispatch is an
+      # explicit exception, so checks run on the candidate SHA without a PAT.
+      - name: Start CI on the prepare branch
+        if: steps.pr.outputs.pull-request-number != ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              ...context.repo, workflow_id: 'ci.yml', ref: 'release/prepare'
+            });
+      - name: Create annotated tag after the version bump reaches main
+        if: steps.plan.outputs.mode == 'release'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          python3 scripts/release_prepare.py tag --tag "$TAG"
+          git push origin "refs/tags/$TAG"
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.mode == 'release'
+    # Token-created tags do not trigger release.yml's push event.
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}

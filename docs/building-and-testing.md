@@ -202,3 +202,42 @@ negative headroom result. `just practice-prereg score path/to/results.json` scor
 the fixed 16-sample never-hurry trial; the
 [preregistration](https://github.com/scbrown/NeuralAmplifier/blob/main/evals/prereg/2026-12-02-practice-never-hurry.md)
 defines the inputs, operational validity checks and strict per-fixture margin.
+
+## Automated releases
+
+`.github/workflows/release-prepare.yml` runs after pushes to `main`. When `main`
+is ahead of its newest stable version tag, it maintains one PR from
+`release/prepare`, titled `release: prepare vX.Y.Z`. The default increment is a
+patch release. It updates `orchestrator/pyproject.toml` and `orchestrator/uv.lock`,
+archives the authored sections of `release-notes/unreleased.md` under the new
+version, and starts a fresh unreleased file. Subsequent main pushes refresh the
+same candidate; make release-note edits on main so the refresh preserves them.
+For a minor or major release, prepare the desired version and matching versioned
+notes in a reviewed PR instead.
+
+A maintainer reviews the candidate, checks its notes and waits for complete green
+CI before merging. **There is no auto-merge.** Once the version and its notes reach
+main, automation creates an annotated tag and calls the reusable `release.yml`
+workflow, which publishes the wheel, source archive and `SHA256SUMS.txt`. A
+version bump without matching notes fails rather than publishing.
+
+Only `GITHUB_TOKEN` is used. Enable **Allow GitHub Actions to create and approve
+pull requests** in the repository's Actions settings (approval is not performed
+by this workflow). The workflow explicitly dispatches `ci.yml` on the candidate
+branch and calls `release.yml`, because token-created pushes do not trigger
+other push workflows. The dispatched CI checks attach to the candidate commit.
+See [GitHub's workflow trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+
+Run `just release test` for offline Git/uv transition tests and `just release plan`
+to inspect the current checkout's next action. CI runs those tests too. For the
+live acceptance check, merge an ordinary change after installing the workflow,
+observe one prepare PR and its dispatched checks, then merge the reviewed PR.
+Verify the annotated tag points to the merged main commit and the Release run
+publishes all three assets with matching checksums. Local tests do not establish
+that repository settings permit PR creation or that a hosted release succeeded.
+
+If publication fails after tagging, rerun the failed workflow jobs or dispatch
+`release.yml` with the existing tag. Re-dispatching Prepare release while main is
+still at that tag also retries publication; an existing tag is never moved. The
+manual tag and release-dispatch paths remain available. Roll back preparation
+by deleting `release-prepare.yml`; this does not delete tags or releases.
