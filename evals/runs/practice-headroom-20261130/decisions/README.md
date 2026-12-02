@@ -2,7 +2,7 @@
 
 Inputs for preregistering the next practice trial. These files add no new results.
 
-- `decisions.jsonl`: the service decision log from the run, 128 rows. Each row has the
+- `decision-views.jsonl`: the service decision log from the run, 128 rows. Each row has the
   surface, the chosen `action_id`, whether it was kept or fell through, and a bounded
   `view` with the offered `action_space` (id, action, cost, role). Surfaces:
   `base.hurry` 74, `base.production` 39, `faction.se` 14, `faction.tech` 1.

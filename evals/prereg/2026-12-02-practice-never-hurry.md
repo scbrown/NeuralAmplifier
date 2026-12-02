@@ -30,9 +30,9 @@ hypothesis is motivated by the explicit energy-spending menu, not a claim that
 hurry avoidance already worked. It can fail if the engine never hurries, or if
 lost production offsets the saved energy.
 
-The combined `decisions.jsonl` advertised by the evidence README is absent from
-commit `90caeccbe1ec`; the citations above use the committed inline decision
-views instead. Stockpile Energy appears in the earliest fixture's menus only;
+The citations above use the per-arm decision views. The service decision log is
+published beside them as `decision-views.jsonl` (the first evidence commit
+named it `decisions.jsonl`, which `.gitignore` excludes). Stockpile Energy appears in the earliest fixture's menus only;
 we do not choose a policy that depends on its availability across all fixtures.
 No alternative hypothesis will be tried and selected after seeing outcomes.
 
