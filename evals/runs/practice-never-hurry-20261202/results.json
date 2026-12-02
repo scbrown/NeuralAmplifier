@@ -1,0 +1,1511 @@
+{
+ "schema_version": 1,
+ "kind": "preregistered_game_trial",
+ "date": "2026-12-02",
+ "preregistration": "2026-12-02-practice-never-hurry",
+ "source": {
+  "neural_amplifier_commit": "31097d216e760d431c3a04888f38649511fa6f9a",
+  "thinker_commit": "97a644e831b544864373d413bb8c62a4aec528cc",
+  "thinker_dll_sha256": "c32baa01d415b0edcc8ebb7fc8d7d9e5b958e3b6c5383b1d2decded95fc3d6ed",
+  "driver_sha256": "c12d18cece7072bbfc6493abfa4673e4f5c2a34a997a9aeff691b82c4f24bcf3"
+ },
+ "configuration": {
+  "measured_faction": 1,
+  "llm_factions": 2,
+  "samples_per_arm": 16,
+  "turn_advances_per_arm": 15,
+  "outer_timeout_seconds": 2400.0,
+  "inner_timeout_seconds": 2340,
+  "model_calls": 0
+ },
+ "policy_code": "def on_decision(view):\n    if view.get(\"surface\") != \"base.hurry\":\n        return None\n    for action in view.get(\"action_space\", []):\n        if action.get(\"action\") == \"Do not hurry\":\n            return choose(action[\"id\"], \"preregistered never hurry\")\n    return None\n",
+ "pairs": [
+  {
+   "fixture": "frozen-pod-seed1",
+   "fixture_sha256": "b8dfe7b037f007e19f98832a2716d4ebe720e90fc4db27e028157a633d463091",
+   "rng_reseed": 1,
+   "control": {
+    "samples": [
+     {
+      "turn": 32.0,
+      "energy_reserves": 137.0,
+      "energy_income": 12.0,
+      "labs_output": 7.0,
+      "base_count": 3.0,
+      "pop_total": 6.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 33.0,
+      "energy_reserves": 143.0,
+      "energy_income": 14.0,
+      "labs_output": 8.0,
+      "base_count": 3.0,
+      "pop_total": 7.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 34.0,
+      "energy_reserves": 149.0,
+      "energy_income": 14.0,
+      "labs_output": 8.0,
+      "base_count": 3.0,
+      "pop_total": 7.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 35.0,
+      "energy_reserves": 155.0,
+      "energy_income": 14.0,
+      "labs_output": 8.0,
+      "base_count": 4.0,
+      "pop_total": 7.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 36.0,
+      "energy_reserves": 162.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 37.0,
+      "energy_reserves": 169.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 38.0,
+      "energy_reserves": 176.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 39.0,
+      "energy_reserves": 183.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 9.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 40.0,
+      "energy_reserves": 190.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 9.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 41.0,
+      "energy_reserves": 197.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 9.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 42.0,
+      "energy_reserves": 219.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 9.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 43.0,
+      "energy_reserves": 226.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 4.0,
+      "pop_total": 10.0,
+      "military_units": 9.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 44.0,
+      "energy_reserves": 233.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 9.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 45.0,
+      "energy_reserves": 240.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 12.0,
+      "military_units": 11.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 46.0,
+      "energy_reserves": 247.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 11.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 47.0,
+      "energy_reserves": 254.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 10.0,
+      "military_units": 11.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     }
+    ],
+    "arm_file": "arms/arm01.out",
+    "stdout_sha256": "ca831b4b37e7b019188477ddcba2af6903113cb49af923c4d36467b0b1dfc1f1",
+    "rc": 0,
+    "reaped_after": 0,
+    "decisions": {
+     "answered": 0,
+     "fell_through": 98,
+     "chosen": [],
+     "outcomes": []
+    },
+    "chosen_actions": [],
+    "status": "complete"
+   },
+   "policy": {
+    "samples": [
+     {
+      "turn": 32.0,
+      "energy_reserves": 137.0,
+      "energy_income": 12.0,
+      "labs_output": 7.0,
+      "base_count": 3.0,
+      "pop_total": 6.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 33.0,
+      "energy_reserves": 143.0,
+      "energy_income": 14.0,
+      "labs_output": 8.0,
+      "base_count": 3.0,
+      "pop_total": 7.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 34.0,
+      "energy_reserves": 149.0,
+      "energy_income": 14.0,
+      "labs_output": 8.0,
+      "base_count": 3.0,
+      "pop_total": 7.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 35.0,
+      "energy_reserves": 155.0,
+      "energy_income": 14.0,
+      "labs_output": 8.0,
+      "base_count": 4.0,
+      "pop_total": 7.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 36.0,
+      "energy_reserves": 162.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 37.0,
+      "energy_reserves": 169.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 38.0,
+      "energy_reserves": 176.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 8.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 39.0,
+      "energy_reserves": 183.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 9.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 40.0,
+      "energy_reserves": 190.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 9.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 41.0,
+      "energy_reserves": 197.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 9.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 42.0,
+      "energy_reserves": 219.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 9.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 43.0,
+      "energy_reserves": 226.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 4.0,
+      "pop_total": 10.0,
+      "military_units": 9.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 44.0,
+      "energy_reserves": 233.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 9.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 45.0,
+      "energy_reserves": 240.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 12.0,
+      "military_units": 11.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 46.0,
+      "energy_reserves": 247.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 11.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 47.0,
+      "energy_reserves": 254.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 10.0,
+      "military_units": 11.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     }
+    ],
+    "arm_file": "arms/arm02.out",
+    "stdout_sha256": "ca831b4b37e7b019188477ddcba2af6903113cb49af923c4d36467b0b1dfc1f1",
+    "rc": 0,
+    "reaped_after": 0,
+    "decisions": {
+     "answered": 0,
+     "fell_through": 98,
+     "chosen": [],
+     "outcomes": []
+    },
+    "chosen_actions": [],
+    "status": "complete"
+   }
+  },
+  {
+   "fixture": "frozen-pod-t37",
+   "fixture_sha256": "3be3b379f4ec07749414bf5b4e24b8cfa265b24077375a006880a1450e9bb99b",
+   "rng_reseed": 1,
+   "control": {
+    "samples": [
+     {
+      "turn": 37.0,
+      "energy_reserves": 179.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 38.0,
+      "energy_reserves": 186.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 39.0,
+      "energy_reserves": 193.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 40.0,
+      "energy_reserves": 200.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 41.0,
+      "energy_reserves": 207.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 42.0,
+      "energy_reserves": 214.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 43.0,
+      "energy_reserves": 236.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 44.0,
+      "energy_reserves": 243.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 45.0,
+      "energy_reserves": 250.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 46.0,
+      "energy_reserves": 257.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 47.0,
+      "energy_reserves": 264.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 6.0,
+      "pop_total": 10.0,
+      "military_units": 6.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 48.0,
+      "energy_reserves": 272.0,
+      "energy_income": 20.0,
+      "labs_output": 12.0,
+      "base_count": 6.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 49.0,
+      "energy_reserves": 280.0,
+      "energy_income": 19.0,
+      "labs_output": 11.0,
+      "base_count": 6.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 50.0,
+      "energy_reserves": 288.0,
+      "energy_income": 19.0,
+      "labs_output": 11.0,
+      "base_count": 7.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 51.0,
+      "energy_reserves": 296.0,
+      "energy_income": 20.0,
+      "labs_output": 12.0,
+      "base_count": 7.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 1.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 52.0,
+      "energy_reserves": 304.0,
+      "energy_income": 21.0,
+      "labs_output": 13.0,
+      "base_count": 7.0,
+      "pop_total": 14.0,
+      "military_units": 6.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 1.0,
+      "factions_at_war": 2.0
+     }
+    ],
+    "arm_file": "arms/arm03.out",
+    "stdout_sha256": "3faa17b69de6e28ec57f4b3520054b4b6bf00b0a12b2f5ed2ba31913e392d580",
+    "rc": 0,
+    "reaped_after": 0,
+    "decisions": {
+     "answered": 0,
+     "fell_through": 128,
+     "chosen": [],
+     "outcomes": []
+    },
+    "chosen_actions": [],
+    "status": "complete"
+   },
+   "policy": {
+    "samples": [
+     {
+      "turn": 37.0,
+      "energy_reserves": 179.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 38.0,
+      "energy_reserves": 186.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 39.0,
+      "energy_reserves": 193.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 40.0,
+      "energy_reserves": 200.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 41.0,
+      "energy_reserves": 207.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 42.0,
+      "energy_reserves": 214.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 43.0,
+      "energy_reserves": 236.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 44.0,
+      "energy_reserves": 243.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 45.0,
+      "energy_reserves": 250.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 46.0,
+      "energy_reserves": 257.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 47.0,
+      "energy_reserves": 264.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 6.0,
+      "pop_total": 10.0,
+      "military_units": 6.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 48.0,
+      "energy_reserves": 272.0,
+      "energy_income": 20.0,
+      "labs_output": 12.0,
+      "base_count": 6.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 49.0,
+      "energy_reserves": 280.0,
+      "energy_income": 19.0,
+      "labs_output": 11.0,
+      "base_count": 6.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 50.0,
+      "energy_reserves": 288.0,
+      "energy_income": 19.0,
+      "labs_output": 11.0,
+      "base_count": 7.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 51.0,
+      "energy_reserves": 296.0,
+      "energy_income": 20.0,
+      "labs_output": 12.0,
+      "base_count": 7.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 1.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 52.0,
+      "energy_reserves": 304.0,
+      "energy_income": 21.0,
+      "labs_output": 13.0,
+      "base_count": 7.0,
+      "pop_total": 14.0,
+      "military_units": 6.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 1.0,
+      "factions_at_war": 2.0
+     }
+    ],
+    "arm_file": "arms/arm04.out",
+    "stdout_sha256": "3faa17b69de6e28ec57f4b3520054b4b6bf00b0a12b2f5ed2ba31913e392d580",
+    "rc": 0,
+    "reaped_after": 0,
+    "decisions": {
+     "answered": 0,
+     "fell_through": 128,
+     "chosen": [],
+     "outcomes": []
+    },
+    "chosen_actions": [],
+    "status": "complete"
+   }
+  },
+  {
+   "fixture": "frozen-pod-t40",
+   "fixture_sha256": "8e204d84b4958f9758a33aa7f5c33644d5c67dbf83ae78db7c38d2cef1a98c98",
+   "rng_reseed": 1,
+   "control": {
+    "samples": [
+     {
+      "turn": 40.0,
+      "energy_reserves": 200.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 41.0,
+      "energy_reserves": 207.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 42.0,
+      "energy_reserves": 229.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 43.0,
+      "energy_reserves": 236.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 44.0,
+      "energy_reserves": 243.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 45.0,
+      "energy_reserves": 250.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 46.0,
+      "energy_reserves": 257.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 47.0,
+      "energy_reserves": 264.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 6.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 48.0,
+      "energy_reserves": 272.0,
+      "energy_income": 20.0,
+      "labs_output": 12.0,
+      "base_count": 6.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 49.0,
+      "energy_reserves": 280.0,
+      "energy_income": 19.0,
+      "labs_output": 11.0,
+      "base_count": 6.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 50.0,
+      "energy_reserves": 288.0,
+      "energy_income": 19.0,
+      "labs_output": 11.0,
+      "base_count": 7.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 51.0,
+      "energy_reserves": 296.0,
+      "energy_income": 20.0,
+      "labs_output": 12.0,
+      "base_count": 7.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 52.0,
+      "energy_reserves": 305.0,
+      "energy_income": 22.0,
+      "labs_output": 13.0,
+      "base_count": 7.0,
+      "pop_total": 15.0,
+      "military_units": 7.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 53.0,
+      "energy_reserves": 313.0,
+      "energy_income": 21.0,
+      "labs_output": 13.0,
+      "base_count": 7.0,
+      "pop_total": 14.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 54.0,
+      "energy_reserves": 321.0,
+      "energy_income": 23.0,
+      "labs_output": 15.0,
+      "base_count": 7.0,
+      "pop_total": 15.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 55.0,
+      "energy_reserves": 329.0,
+      "energy_income": 23.0,
+      "labs_output": 15.0,
+      "base_count": 7.0,
+      "pop_total": 14.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     }
+    ],
+    "arm_file": "arms/arm05.out",
+    "stdout_sha256": "9d1ec56e27cbae3c3502b7e12a2f1067208a0e63e7ab5c35e27abc2d746533e8",
+    "rc": 0,
+    "reaped_after": 0,
+    "decisions": {
+     "answered": 0,
+     "fell_through": 143,
+     "chosen": [],
+     "outcomes": []
+    },
+    "chosen_actions": [],
+    "status": "complete"
+   },
+   "policy": {
+    "samples": [
+     {
+      "turn": 40.0,
+      "energy_reserves": 200.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 41.0,
+      "energy_reserves": 207.0,
+      "energy_income": 16.0,
+      "labs_output": 9.0,
+      "base_count": 4.0,
+      "pop_total": 8.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 42.0,
+      "energy_reserves": 229.0,
+      "energy_income": 17.0,
+      "labs_output": 10.0,
+      "base_count": 4.0,
+      "pop_total": 9.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 43.0,
+      "energy_reserves": 236.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 44.0,
+      "energy_reserves": 243.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 1.0
+     },
+     {
+      "turn": 45.0,
+      "energy_reserves": 250.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 46.0,
+      "energy_reserves": 257.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 5.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 47.0,
+      "energy_reserves": 264.0,
+      "energy_income": 18.0,
+      "labs_output": 11.0,
+      "base_count": 6.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 48.0,
+      "energy_reserves": 272.0,
+      "energy_income": 20.0,
+      "labs_output": 12.0,
+      "base_count": 6.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 49.0,
+      "energy_reserves": 280.0,
+      "energy_income": 19.0,
+      "labs_output": 11.0,
+      "base_count": 6.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 50.0,
+      "energy_reserves": 288.0,
+      "energy_income": 19.0,
+      "labs_output": 11.0,
+      "base_count": 7.0,
+      "pop_total": 10.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 51.0,
+      "energy_reserves": 296.0,
+      "energy_income": 20.0,
+      "labs_output": 12.0,
+      "base_count": 7.0,
+      "pop_total": 11.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 52.0,
+      "energy_reserves": 305.0,
+      "energy_income": 22.0,
+      "labs_output": 13.0,
+      "base_count": 7.0,
+      "pop_total": 15.0,
+      "military_units": 7.0,
+      "drone_total": 1.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 53.0,
+      "energy_reserves": 313.0,
+      "energy_income": 21.0,
+      "labs_output": 13.0,
+      "base_count": 7.0,
+      "pop_total": 14.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 54.0,
+      "energy_reserves": 321.0,
+      "energy_income": 23.0,
+      "labs_output": 15.0,
+      "base_count": 7.0,
+      "pop_total": 15.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     },
+     {
+      "turn": 55.0,
+      "energy_reserves": 329.0,
+      "energy_income": 23.0,
+      "labs_output": 15.0,
+      "base_count": 7.0,
+      "pop_total": 14.0,
+      "military_units": 7.0,
+      "drone_total": 0.0,
+      "units_in_foreign_territory": 0.0,
+      "factions_at_war": 2.0
+     }
+    ],
+    "arm_file": "arms/arm06.out",
+    "stdout_sha256": "9d1ec56e27cbae3c3502b7e12a2f1067208a0e63e7ab5c35e27abc2d746533e8",
+    "rc": 0,
+    "reaped_after": 0,
+    "decisions": {
+     "answered": 0,
+     "fell_through": 143,
+     "chosen": [],
+     "outcomes": []
+    },
+    "chosen_actions": [],
+    "status": "complete"
+   }
+  }
+ ],
+ "status": "complete",
+ "log": [
+  {
+   "at": "2026-12-02T19:28:01Z",
+   "event": "preflight-ok",
+   "spec": "2026-12-02-practice-never-hurry",
+   "source": {
+    "neural_amplifier_commit": "31097d216e760d431c3a04888f38649511fa6f9a",
+    "thinker_commit": "97a644e831b544864373d413bb8c62a4aec528cc",
+    "thinker_dll_sha256": "c32baa01d415b0edcc8ebb7fc8d7d9e5b958e3b6c5383b1d2decded95fc3d6ed",
+    "driver_sha256": "c12d18cece7072bbfc6493abfa4673e4f5c2a34a997a9aeff691b82c4f24bcf3"
+   }
+  },
+  {
+   "at": "2026-12-02T19:28:04Z",
+   "event": "arm-start",
+   "arm": 1,
+   "skill": "practice_control@v1",
+   "argv": [
+    "frozen-pod-seed1",
+    "<play-dir>",
+    "16",
+    "as_captured:"
+   ]
+  },
+  {
+   "at": "2026-12-02T19:58:30Z",
+   "event": "arm-end",
+   "arm": 1,
+   "rc": 0,
+   "reaped_after": 0,
+   "out": "arms/arm01.out",
+   "samples": 16
+  },
+  {
+   "at": "2026-12-02T19:58:30Z",
+   "event": "arm",
+   "seed": "frozen-pod-seed1#as_captured",
+   "kind": "control",
+   "status": "complete",
+   "reasons": [],
+   "deltas": {
+    "military_units": 4.0,
+    "energy_reserves": 117.0,
+    "pop_total": 4.0,
+    "base_count": 2.0
+   }
+  },
+  {
+   "at": "2026-12-02T19:58:33Z",
+   "event": "arm-start",
+   "arm": 2,
+   "skill": "prereg_never_hurry@v1",
+   "argv": [
+    "frozen-pod-seed1",
+    "<play-dir>",
+    "16",
+    "as_captured:"
+   ]
+  },
+  {
+   "at": "2026-12-02T20:27:44Z",
+   "event": "arm-end",
+   "arm": 2,
+   "rc": 0,
+   "reaped_after": 0,
+   "out": "arms/arm02.out",
+   "samples": 16
+  },
+  {
+   "at": "2026-12-02T20:27:44Z",
+   "event": "arm",
+   "seed": "frozen-pod-seed1#as_captured",
+   "kind": "policy",
+   "status": "complete",
+   "reasons": [],
+   "deltas": {
+    "military_units": 4.0,
+    "energy_reserves": 117.0,
+    "pop_total": 4.0,
+    "base_count": 2.0
+   }
+  },
+  {
+   "at": "2026-12-02T20:27:47Z",
+   "event": "arm-start",
+   "arm": 3,
+   "skill": "practice_control@v1",
+   "argv": [
+    "frozen-pod-t37",
+    "<play-dir>",
+    "16",
+    "as_captured:"
+   ]
+  },
+  {
+   "at": "2026-12-02T20:55:18Z",
+   "event": "arm-end",
+   "arm": 3,
+   "rc": 0,
+   "reaped_after": 0,
+   "out": "arms/arm03.out",
+   "samples": 16
+  },
+  {
+   "at": "2026-12-02T20:55:18Z",
+   "event": "arm",
+   "seed": "frozen-pod-t37#as_captured",
+   "kind": "control",
+   "status": "complete",
+   "reasons": [],
+   "deltas": {
+    "military_units": -1.0,
+    "energy_reserves": 125.0,
+    "pop_total": 6.0,
+    "base_count": 3.0
+   }
+  },
+  {
+   "at": "2026-12-02T20:55:22Z",
+   "event": "arm-start",
+   "arm": 4,
+   "skill": "prereg_never_hurry@v1",
+   "argv": [
+    "frozen-pod-t37",
+    "<play-dir>",
+    "16",
+    "as_captured:"
+   ]
+  },
+  {
+   "at": "2026-12-02T21:23:21Z",
+   "event": "arm-end",
+   "arm": 4,
+   "rc": 0,
+   "reaped_after": 0,
+   "out": "arms/arm04.out",
+   "samples": 16
+  },
+  {
+   "at": "2026-12-02T21:23:21Z",
+   "event": "arm",
+   "seed": "frozen-pod-t37#as_captured",
+   "kind": "policy",
+   "status": "complete",
+   "reasons": [],
+   "deltas": {
+    "military_units": -1.0,
+    "energy_reserves": 125.0,
+    "pop_total": 6.0,
+    "base_count": 3.0
+   }
+  },
+  {
+   "at": "2026-12-02T21:23:24Z",
+   "event": "arm-start",
+   "arm": 5,
+   "skill": "practice_control@v1",
+   "argv": [
+    "frozen-pod-t40",
+    "<play-dir>",
+    "16",
+    "as_captured:"
+   ]
+  },
+  {
+   "at": "2026-12-02T21:53:21Z",
+   "event": "arm-end",
+   "arm": 5,
+   "rc": 0,
+   "reaped_after": 0,
+   "out": "arms/arm05.out",
+   "samples": 16
+  },
+  {
+   "at": "2026-12-02T21:53:21Z",
+   "event": "arm",
+   "seed": "frozen-pod-t40#as_captured",
+   "kind": "control",
+   "status": "complete",
+   "reasons": [],
+   "deltas": {
+    "military_units": 0.0,
+    "energy_reserves": 129.0,
+    "pop_total": 5.0,
+    "base_count": 3.0
+   }
+  },
+  {
+   "at": "2026-12-02T21:53:24Z",
+   "event": "arm-start",
+   "arm": 6,
+   "skill": "prereg_never_hurry@v1",
+   "argv": [
+    "frozen-pod-t40",
+    "<play-dir>",
+    "16",
+    "as_captured:"
+   ]
+  },
+  {
+   "at": "2026-12-02T22:22:57Z",
+   "event": "arm-end",
+   "arm": 6,
+   "rc": 0,
+   "reaped_after": 0,
+   "out": "arms/arm06.out",
+   "samples": 16
+  },
+  {
+   "at": "2026-12-02T22:22:57Z",
+   "event": "arm",
+   "seed": "frozen-pod-t40#as_captured",
+   "kind": "policy",
+   "status": "complete",
+   "reasons": [],
+   "deltas": {
+    "military_units": 0.0,
+    "energy_reserves": 129.0,
+    "pop_total": 5.0,
+    "base_count": 3.0
+   }
+  }
+ ]
+}

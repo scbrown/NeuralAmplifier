@@ -11,6 +11,12 @@
   ],
   "runs": [
     {
+      "id": "practice-never-hurry-20261202",
+      "tables": ["never-hurry preregistered trial: scorer NEGATIVE with every difference 0; the policy never ran, so not a test of the hypothesis"],
+      "derives": [["evals/prereg/score_practice.py", "evals/runs/practice-never-hurry-20261202/results.json"]],
+      "retained": "All 96 numeric samples, exact policy code, source pins, fixture hashes, the driver event log and 738 per-decision rows with the offered action space. Game assets and save bytes stay outside the repository. Zero model calls."
+    },
+    {
       "id": "practice-headroom-20261130",
       "tables": ["matched defensive-production headroom across three saved states"],
       "derives": [["evals/runs/practice-headroom-20261130/score.py"]],
