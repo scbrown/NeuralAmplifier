@@ -28,6 +28,9 @@ jobs:
           ref: main
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
+        with:
+          # Pinned: an unpinned setup-uv installs whatever uv is newest on each run.
+          version: "0.13.12"
       - name: Plan from current main and its release tags
         id: plan
         run: python3 scripts/release_prepare.py plan >> "$GITHUB_OUTPUT"
