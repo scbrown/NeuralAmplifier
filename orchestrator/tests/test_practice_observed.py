@@ -103,7 +103,7 @@ def test_prompt_examples_deduplicate_and_choices_show_delta():
 def test_old_report_dictionary_is_unchanged_and_examples_empty():
     trial = TrialReport(Seed("old"), "fail")
     old = asdict(trial)
-    del old["control_examples"], old["chosen_actions"]
+    del old["control_examples"], old["chosen_actions"], old["native_choices"]
     assert trial.as_dict() == old
     assert (
         json.loads(prompt(Goal("g", "d"), [RoundFeedback(1, "s", trials=(trial,))]))[

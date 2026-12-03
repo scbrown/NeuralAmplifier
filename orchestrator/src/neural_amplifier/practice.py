@@ -176,11 +176,14 @@ class TrialReport:
     rng_seed: int | None = None
     control_examples: tuple[dict[str, Any], ...] = ()
     chosen_actions: tuple[tuple[str, str], ...] = ()
+    #: Per surface, how often the engine's own answer was each action id (decision log
+    #: ``native_choice``). Empty for logs written before the field existed.
+    native_choices: dict[str, dict[str, int]] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["seed"] = {"fixture": self.seed.fixture, "label": self.seed.label}
-        for key in ("control_examples", "chosen_actions"):
+        for key in ("control_examples", "chosen_actions", "native_choices"):
             if not data[key]:
                 del data[key]
         return data
