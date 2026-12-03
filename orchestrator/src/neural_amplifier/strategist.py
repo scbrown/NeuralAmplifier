@@ -37,7 +37,7 @@ from typing import Literal
 
 from .config import ConfigError, Seat
 from .contract import WorldView
-from .decisions import DecisionLog
+from .decisions import DecisionLog, PlanBlock
 from .doorbell import Doorbell
 from .ledger import CONTEXT_REVIEWS, CampaignLedger, Selection
 
@@ -85,6 +85,10 @@ class Review:
     #: The skill selections made while the review was open, in order.
     selections: list[Selection] = field(default_factory=list)
 
+    world_view: WorldView | None = None
+    issued: list[str] = field(default_factory=list)
+    rejected: list[str] = field(default_factory=list)
+
     def summary(self) -> dict[str, object]:
         return {"id": self.id, "turn": self.turn, "due_turn": self.due_turn, "reason": self.reason}
 
@@ -110,6 +114,7 @@ class ReviewScheduler:
         every: int = DEFAULT_EVERY,
         ledger_for: Callable[[int], CampaignLedger | None] | None = None,
         game_id: str | None = None,
+        on_close: Callable[[WorldView, Review], None] | None = None,
     ) -> None:
         if every < 1:
             raise ValueError("review cadence must be at least one turn")
@@ -123,6 +128,7 @@ class ReviewScheduler:
         #: Part of every review id. A seat's campaign ledger spans games, and a review's ledger
         #: node is keyed by its id alone, so the id must be unique across games and restarts.
         self.game_id = game_id
+        self.on_close = on_close
         self._state: dict[int, _SeatState] = {}
         self._lock = threading.Lock()
         #: Every review_missed event, in order — also what the seat's log received.
@@ -167,6 +173,7 @@ class ReviewScheduler:
                 turn=turn,
                 due_turn=turn + self.every,
                 reason=reason,
+                world_view=world_view.model_copy(deep=True),
             )
             state.open = review
             state.anchor = turn
@@ -217,6 +224,11 @@ class ReviewScheduler:
         if review is None or turn < review.due_turn:
             return
         state.open = None
+        if self.on_close is not None and review.world_view is not None:
+            try:
+                self.on_close(review.world_view, review)
+            except Exception as exc:
+                log.warning("could not emit closed review %s: %s", review.id, exc)
         self._record(fid, review)
         if review.answered_by is not None:
             return
@@ -315,6 +327,17 @@ class ReviewScheduler:
                 if skill:
                     state.open.selections.append(Selection(kind, ref, skill, commitment))
             return state.open.id
+
+    def note_decision(self, faction_id: int | None, plan: PlanBlock) -> None:
+        """Keep actual directive outcomes, after normal validation and storage."""
+        with self._lock:
+            state = self._state.get(faction_id) if faction_id is not None else None
+            if state is None or state.open is None:
+                return
+            review = state.open
+            proposed = review.produced.get("directive", [])
+            review.issued.extend(d for d in plan.issued if d in proposed)
+            review.rejected.extend(plan.rejected)
 
     def context(self, faction_id: int) -> dict[str, object]:
         """A review's prompt context: the open review, open commitments, the last reviews."""

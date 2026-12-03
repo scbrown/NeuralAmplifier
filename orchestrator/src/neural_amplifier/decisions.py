@@ -269,6 +269,7 @@ class DecisionRecord(BaseModel):
     #: The accountable principal of that seat, as the table named it.
     seat_principal: str | None = None
 
+    brain: str | None = None
     model: str | None = None
     tokens: Tokens = Field(default_factory=Tokens)
     #: What this decision's brain calls were billed for, in USD, as the provider reported it —

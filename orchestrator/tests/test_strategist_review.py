@@ -420,3 +420,119 @@ def test_a_policy_write_through_the_route_answers_the_review(seated) -> None:
     for t in range(5, 8):
         _decide(client, t)
     assert app.state.reviews.missed == []
+
+
+@pytest.mark.parametrize("acted, refused", [(True, False), (False, False), (True, True)])
+def test_closed_seat_review_proves_carry_only_when_answered(tmp_path, monkeypatch, acted, refused):
+    """The live seat routes alone must produce a carry-report-readable review."""
+    monkeypatch.setenv("NA_ALLOW_BLIND", "1")
+    monkeypatch.setenv("NA_RUN_DIR", str(tmp_path))
+    monkeypatch.setenv("NA_REVIEW_EVERY", "10")
+    monkeypatch.setenv("NA_PLAN", str(tmp_path / "plan.json"))
+    monkeypatch.delenv("NA_TMUX_TARGET", raising=False)
+    monkeypatch.delenv("NA_DOORBELL_CMD", raising=False)
+    queue = DecisionQueue()
+    router = SeatRouter(
+        {3: Seat(3, "st-crew", "agent", strategist="agent")},
+        build=lambda seat: AgentBrain(
+            queue=queue, doorbell=Doorbell(target="", enabled=False), timeout=5
+        ),
+    )
+    path = tmp_path / "decisions.jsonl"
+    app = create_app(brain=router, log=DecisionLog(path))
+    client = TestClient(app)
+    headers = {SEAT_HEADER: app.state.seat_tokens.tokens[3]}
+
+    def answer(turn, *, issue=False, followed=()):
+        result = {}
+        body = view(turn, energy_reserves=120).model_dump(mode="json", exclude_none=True)
+        worker = threading.Thread(
+            target=lambda: result.update(response=client.post("/decide", json=body)), daemon=True
+        )
+        worker.start()
+        pending = client.post("/agent/next", headers=headers, json={"wait": 2}).json()
+        decision = pending["decision_id"]
+        assert decision
+        if issue and turn == 11 and refused:
+            response = client.post(
+                "/agent/directive",
+                headers=headers,
+                json={
+                    "decision_id": decision,
+                    "id": "bad",
+                    "intent": "invented metric",
+                    "metric": "imaginary_metric",
+                    "comparator": "hold",
+                    "horizon_turn": 40,
+                },
+            )
+            assert response.status_code == 422, response.text
+        if issue:
+            response = client.post(
+                "/agent/directive",
+                headers=headers,
+                json={
+                    "decision_id": decision,
+                    "id": "hold-energy",
+                    "intent": "keep reserves",
+                    "metric": "energy_reserves",
+                    "comparator": "hold",
+                    "horizon_turn": 40,
+                },
+            )
+            assert response.status_code == 200, response.text
+        if followed:
+            assert pending["world_view"]["directives"][0]["directive"]["id"] == followed[0]
+        response = client.post(
+            "/agent/submit",
+            headers=headers,
+            json={"decision_id": decision, "action_id": "facility:4", "followed": list(followed)},
+        )
+        assert response.status_code == 200, response.text
+        worker.join(5)
+        assert not worker.is_alive()
+        assert result["response"].status_code == 200
+
+    answer(1, issue=not acted)
+    answer(11, issue=acted)
+    context = client.get("/agent/review", headers=headers).json()
+    review_id = context["review"]["id"]
+    answer(12, followed=["hold-energy"])
+    answer(21)
+    for _ in range(30):
+        answer(21)
+    for thread in app.state.reviews.threads:
+        thread.join(5)
+    records = [json.loads(line) for line in path.read_text().splitlines()]
+    reviews = [r for r in records if r.get("tier") == "review"]
+    assert len(reviews) == 1
+    review = reviews[0]
+    assert review["review_id"] == review_id
+    assert review["turn"] == 11
+    assert review["surface_id"] == "faction.strategy_review"
+    assert review["brain"] == "agent"
+    assert review["seat"] == 3
+    assert review["degraded"] is not acted
+    assert review["degrade_reason"] == (None if acted else "review_missed")
+    assert review["plan"]["issued"] == (["hold-energy"] if acted else [])
+    assert bool(review["plan"]["rejected"]) is refused
+    split = [
+        json.loads(line) for line in (tmp_path / "seat-3/decisions.jsonl").read_text().splitlines()
+    ]
+    assert [r for r in split if r.get("tier") == "review"] == reviews
+    assert any(r.get("event") == "review_missed" for r in split) is not acted
+    report = subprocess.run(
+        [
+            "python3",
+            str(Path(__file__).resolve().parents[2] / "scripts/carry_report.py"),
+            "--require-carry",
+            "agent",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert report.returncode == (0 if acted and not refused else 2), report.stdout + report.stderr
+
+    if not acted:
+        assert "at least one clean strategic review is required" in report.stderr

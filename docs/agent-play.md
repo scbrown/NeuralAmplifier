@@ -340,7 +340,13 @@ What is refused, before anything is written: a citation of a key that is not an 
 commitment in this seat's ledger (another seat's key is not in it, so the refusal says nothing
 about whose it is); a skill name the seat's book and the commons lack, when the seat has a book;
 a commitment or selection without a seat token. A review with no answer before the next is
-due is `review_missed`, and the standing policy holds.
+due is `review_missed`, and the standing policy holds. Each closed review also emits one
+`tier="review"`, `surface_id="faction.strategy_review"` decision record in the run and seat
+logs, stamped with the review id and the turn it rang. Answered reviews record the directive
+ids actually issued and any refusals in `plan`; missed reviews are degraded with reason
+`review_missed` and cannot count as a clean review. Records name the seat driver in `brain`
+and retain the served provider label in `model`. Use `scripts/carry_report.py --require-carry
+agent <log>` to check the review, directive and later explicit-follow evidence together.
 
 ## 7. Is the game still in the state the decision assumed?
 
