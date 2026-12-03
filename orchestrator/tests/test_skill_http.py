@@ -1,0 +1,317 @@
+"""Seat books and the commons on their own quipu-server processes: isolation and failure modes.
+
+Two seat stores and a commons, each on its own loopback server with its own bearer. The
+``http`` lane of test_skill_quipu.py runs the whole skill-store suite against one such server;
+this file covers what only several servers, or a misbehaving one, can show.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import httpx
+import pytest
+
+from neural_amplifier.skill_http import (
+    HttpStoreBackend,
+    StoreCredentialRefused,
+    StoreRegistry,
+    TruncatedRead,
+    WriteNotStarted,
+    WriteOutcomeUnknown,
+    http_library,
+)
+from neural_amplifier.skill_quipu import CommonsReadOnly, QuipuSkillStore, SkillWriteRefused
+
+sys.path.insert(0, str(Path(__file__).parent))
+import quipu_servers  # noqa: E402
+
+CODE = 'def on_decision(view):\n    return choose(view["action_space"][0]["id"], "first")\n'
+TRIPLE = '<http://neuralamplifier.local/t/a> <http://neuralamplifier.local/t/p> "x" .'
+
+needs_server = pytest.mark.skipif(not quipu_servers.HAVE_SERVER, reason="no quipu-server")
+
+
+# --- a two-seat + commons fixture on real servers ------------------------------------------------
+
+
+@pytest.fixture
+def stores(tmp_path: Path) -> Iterator[dict[str, quipu_servers.Server]]:
+    if not quipu_servers.HAVE_SERVER:
+        pytest.skip("no quipu-server")
+    started = {name: quipu_servers.start(tmp_path / name) for name in ("alpha", "beta", "commons")}
+    yield started
+    for server in started.values():
+        server.stop()
+
+
+@pytest.fixture
+def registry(stores: dict[str, quipu_servers.Server], tmp_path: Path) -> Path:
+    path = tmp_path / "stores.json"
+    entry: Callable[[str], dict[str, str]] = lambda n: {  # noqa: E731
+        "url": stores[n].url,
+        "token_file": str(stores[n].token_file),
+    }
+    path.write_text(
+        json.dumps(
+            {"seats": {"alpha": entry("alpha"), "beta": entry("beta")}, "commons": entry("commons")}
+        )
+    )
+    return path
+
+
+def cross(stores: dict[str, quipu_servers.Server], target: str, holder: str) -> HttpStoreBackend:
+    """``target``'s server, carrying ``holder``'s credential."""
+    return HttpStoreBackend(stores[target].url, token_file=stores[holder].token_file, label=target)
+
+
+@needs_server
+def test_each_seat_reads_and_writes_its_own_book(registry: Path) -> None:
+    library = http_library(registry)
+    for seat in ("alpha", "beta"):
+        library.book(seat).save(f"{seat}_skill", f"{seat}'s skill", CODE)
+    fresh = http_library(registry)  # a later game: a new orchestrator, the same identities
+    assert [s.name for s in fresh.book("alpha").eligible(("candidate",))] == ["alpha_skill"]
+    assert [s.name for s in fresh.book("beta").eligible(("candidate",))] == ["beta_skill"]
+
+
+@needs_server
+@pytest.mark.parametrize(("target", "holder"), [("alpha", "beta"), ("beta", "alpha")])
+def test_a_seat_credential_cannot_write_a_sibling_book(
+    stores: dict[str, quipu_servers.Server], target: str, holder: str
+) -> None:
+    backend = cross(stores, target, holder)
+    before = backend.head()
+    with pytest.raises(StoreCredentialRefused):
+        backend.knot(TRIPLE)
+    assert backend.head() == before
+
+
+@needs_server
+@pytest.mark.parametrize("seat", ["alpha", "beta"])
+def test_a_seat_credential_cannot_write_the_commons(
+    stores: dict[str, quipu_servers.Server], seat: str
+) -> None:
+    backend = cross(stores, "commons", seat)
+    with pytest.raises(StoreCredentialRefused):
+        backend.knot(TRIPLE)
+    assert backend.head() == 0
+
+
+@needs_server
+def test_no_credential_writes_nothing(stores: dict[str, quipu_servers.Server]) -> None:
+    for name in stores:
+        anonymous = HttpStoreBackend(stores[name].url, token_file=None, label=name)
+        with pytest.raises(StoreCredentialRefused):
+            anonymous.knot(TRIPLE)
+        assert anonymous.head() == 0
+
+
+@needs_server
+def test_the_commons_is_read_only_to_seats_and_written_only_by_publication(registry: Path) -> None:
+    library = http_library(registry)
+    library.start_game("g1", ["alpha"])
+    library.seat("alpha", "g1").save("shared", "a skill to publish", CODE)
+    with pytest.raises(CommonsReadOnly):
+        library.commons("g1").save("x", "y", CODE)
+    library.close_game("g1")
+    assert [s.name for s in library.publish_at_game_end("alpha", "g1")] == ["shared"]
+    library.start_game("g2", ["beta"])
+    assert "shared" in {e.skill.name for e in library.commons("g2").entries()}
+
+
+@needs_server
+def test_an_unregistered_identity_is_refused_without_a_fallback(registry: Path) -> None:
+    library = http_library(registry)
+    with pytest.raises(PermissionError, match="no store is registered"):
+        library.book("gamma")
+
+
+@needs_server
+def test_a_read_only_view_refuses_before_any_request(
+    stores: dict[str, quipu_servers.Server],
+) -> None:
+    view = HttpStoreBackend(stores["commons"].url, token_file=None, read_only=True, label="commons")
+    with pytest.raises(CommonsReadOnly):
+        view.knot(TRIPLE)
+
+
+# --- the leak probe ------------------------------------------------------------------------------
+
+
+@needs_server
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "a writable quipu-server serves reads without a credential; until the server can require "
+        "the store's own credential for reads, a seat book is private only because the "
+        "orchestrator never routes a seat to another seat's store"
+    ),
+)
+@pytest.mark.parametrize("holder", [None, "beta"])
+def test_leak_probe_a_seat_book_refuses_reads_without_its_own_credential(
+    stores: dict[str, quipu_servers.Server], holder: str | None
+) -> None:
+    owner = HttpStoreBackend(stores["alpha"].url, token_file=stores["alpha"].token_file)
+    owner.knot(TRIPLE)
+    token = None if holder is None else stores[holder].token_file
+    reader = HttpStoreBackend(stores["alpha"].url, token_file=token, label="alpha")
+    with pytest.raises(StoreCredentialRefused):
+        reader.triples()
+    with pytest.raises(StoreCredentialRefused):
+        reader.head()
+
+
+# --- the registry --------------------------------------------------------------------------------
+
+
+def _token(tmp_path: Path, name: str, mode: int = 0o600) -> str:
+    path = tmp_path / name
+    path.write_text("t\n")
+    path.chmod(mode)
+    return str(path)
+
+
+def test_registry_refuses_a_credential_others_can_read(tmp_path: Path) -> None:
+    raw = {
+        "seats": {
+            "alpha": {"url": "http://127.0.0.1:1", "token_file": _token(tmp_path, "a", 0o644)}
+        },
+        "commons": {"url": "http://127.0.0.1:2", "token_file": _token(tmp_path, "c")},
+    }
+    (tmp_path / "r.json").write_text(json.dumps(raw))
+    with pytest.raises(ValueError, match="group/other readable"):
+        StoreRegistry.load(tmp_path / "r.json")
+
+
+def test_registry_refuses_two_identities_on_one_store(tmp_path: Path) -> None:
+    raw = {
+        "seats": {
+            "alpha": {"url": "http://127.0.0.1:1", "token_file": _token(tmp_path, "a")},
+            "beta": {"url": "http://127.0.0.1:1", "token_file": _token(tmp_path, "b")},
+        },
+        "commons": {"url": "http://127.0.0.1:2", "token_file": _token(tmp_path, "c")},
+    }
+    (tmp_path / "r.json").write_text(json.dumps(raw))
+    with pytest.raises(ValueError, match="its own URL and credential"):
+        StoreRegistry.load(tmp_path / "r.json")
+
+
+# --- uncertain and refused writes, against a scripted server ------------------------------------
+
+
+def scripted(
+    tmp_path: Path, answers: dict[str, list[httpx.Response | Exception]]
+) -> tuple[HttpStoreBackend, list[str]]:
+    calls: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        answer = answers[request.url.path].pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    token = tmp_path / "tok"
+    token.write_text("secret-token-value\n")
+    backend = HttpStoreBackend(
+        "http://seat-store.invalid:4242",
+        token_file=token,
+        label="seat alpha",
+        transport=httpx.MockTransport(handle),
+    )
+    return backend, calls
+
+
+def test_a_lost_answer_is_read_back_and_never_resent(tmp_path: Path) -> None:
+    finished = {"state": "finished", "receipt": {"conforms": True, "tx_id": 7}}
+    backend, calls = scripted(
+        tmp_path,
+        {
+            "/knot": [httpx.ReadTimeout("lost")],
+            "/knot/status": [httpx.Response(200, json=finished)],
+        },
+    )
+    assert backend.knot(TRIPLE) == 7
+    assert calls == ["/knot", "/knot/status"]
+
+
+def test_a_write_that_never_started_says_so(tmp_path: Path) -> None:
+    backend, calls = scripted(
+        tmp_path,
+        {
+            "/knot": [httpx.Response(502)],
+            "/knot/status": [httpx.Response(200, json={"state": "not_started"})],
+        },
+    )
+    with pytest.raises(WriteNotStarted):
+        backend.knot(TRIPLE)
+    assert calls.count("/knot") == 1
+
+
+def test_an_unknown_outcome_is_left_for_reconcile(tmp_path: Path) -> None:
+    backend, calls = scripted(
+        tmp_path,
+        {
+            "/knot": [httpx.ConnectError("reset")],
+            "/knot/status": [
+                httpx.Response(200, json={"state": "running"}),
+                httpx.Response(
+                    200, json={"state": "finished", "receipt": {"conforms": True, "tx_id": 9}}
+                ),
+            ],
+        },
+    )
+    with pytest.raises(WriteOutcomeUnknown) as unknown:
+        backend.knot(TRIPLE)
+    assert calls.count("/knot") == 1
+    assert backend.reconcile(unknown.value.write_id, TRIPLE) == 9
+    assert calls.count("/knot") == 1
+
+
+def test_a_shape_refusal_reported_with_http_200_is_still_a_refusal(tmp_path: Path) -> None:
+    refused = {"conforms": False, "issues": [{"message": "na:hash must match the code"}]}
+    backend, _ = scripted(tmp_path, {"/knot": [httpx.Response(200, json=refused)]})
+    with pytest.raises(SkillWriteRefused, match="na:hash"):
+        backend.knot(TRIPLE)
+
+
+def test_a_truncated_read_is_refused(tmp_path: Path) -> None:
+    capped = {"variables": ["s", "p", "v", "i"], "rows": [], "truncated": True}
+    backend, _ = scripted(tmp_path, {"/query": [httpx.Response(200, json=capped)]})
+    with pytest.raises(TruncatedRead):
+        backend.triples()
+
+
+def test_errors_name_the_store_never_its_url_or_credential(tmp_path: Path) -> None:
+    denied = httpx.Response(401, json={"reason": "missing_or_invalid_bearer_token"})
+    backend, _ = scripted(
+        tmp_path,
+        {"/knot": [denied], "/watermark": [httpx.ConnectError("refused by seat-store.invalid")]},
+    )
+    messages = []
+    for call in (lambda: backend.knot(TRIPLE), backend.head):
+        with pytest.raises(Exception) as err:  # noqa: PT011
+            call()
+        messages.append(f"{err.value} {err.value!r} {err.value.__cause__!r}")
+    messages.append(repr(backend))
+    for message in messages:
+        assert "seat-store.invalid" not in message and "4242" not in message
+        assert "secret-token-value" not in message
+    assert "seat alpha" in messages[0]
+
+
+def test_book_store_survives_a_new_backend_instance(tmp_path: Path) -> None:
+    if not quipu_servers.HAVE_SERVER:
+        pytest.skip("no quipu-server")
+    server = quipu_servers.start(tmp_path / "s")
+    try:
+        first = QuipuSkillStore(HttpStoreBackend(server.url, token_file=server.token_file))
+        first.save("kept", "kept across instances", CODE)
+        again = QuipuSkillStore(HttpStoreBackend(server.url, token_file=server.token_file))
+        assert again.get("kept") is not None
+    finally:
+        server.stop()
