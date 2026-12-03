@@ -189,19 +189,46 @@ not the caller seat's before it ingests anything. The profile refuses to write a
 environment that carries a Yupana, Hank or Quipu URL. Legacy runs (no `[seats]`) keep the
 faction-name tenant.
 
-**Memory (tier 3): design only. Provisioning is infrastructure, not a job.**
+**Memory (tier 3): adapter in source; no stores are provisioned. Provisioning is infrastructure, not a job.**
 
 - One Quipu database per seat identity, named for the identity and not the game, so a seat's
   book survives across games. A database is the boundary because scoped-writer grants pin
   writes and do not restrict reads.
 - A seat's bearer is scoped to its own database. The orchestrator reads the seat's database
   for retrieval on that seat's decisions, plus the shared read-only datalinks dataset. A seat
-  never holds a Quipu URL, for the same reason it never holds a Yupana one.
+  never holds a Quipu URL, for the same reason it never holds a Yupana one. The bearer gates
+  **writes** today: a writable `quipu-server` serves reads without a credential, so a seat's book
+  is private on the server only once the server can require the store's own credential for
+  reads. Until then the orchestrator is the read boundary (below).
 - A **commons dataset** for promoted skills: read-only to every seat and written only by the
   promotion step, which an operator approves. A skill reaches the commons by promotion, never
   by a seat writing there.
 - Until the databases exist, a seated run uses no learned memory (the shared datalinks only).
   One shared memory database would let one seat read another's book.
+
+The adapter is `orchestrator/src/neural_amplifier/skill_http.py`. Each store is its own
+`quipu-server`; `HttpStoreBackend` speaks `POST /validate`, `POST /knot` (shape-checked, one
+transaction), `POST /query` (optionally pinned to a transaction) and `GET /watermark` to one of
+them. `StoreRegistry` reads a file only the orchestrator holds, mapping each seat identity to its
+store's URL and bearer file, plus the commons, whose bearer belongs to the promotion step. An
+identity the file does not name is refused; there is no fallback to a local store. Bearer files
+must not be group- or other-readable, and every store needs its own URL and credential.
+
+A write whose answer is lost is read back through `POST /knot/status` with the write's id before
+anything else happens. It returns the transaction if the server finished it, says so if it never
+started, and otherwise raises `WriteOutcomeUnknown` for `reconcile`, without sending it twice. A
+shape refusal is a refusal even when the server reports it with HTTP 200 (`conforms: false`), and
+a read the server truncated is refused rather than taken for the whole book. Errors name the
+store by its registry label, never by URL or credential.
+
+`tests/test_skill_http.py` starts two seat stores and a commons on loopback servers. It shows
+each seat reading and writing its own book, the book surviving into a later game, a seat's
+bearer refused on a sibling's store and on the commons in both directions, anonymous writes
+refused, and the commons written only by publication. Its **leak probe** asserts that a seat
+book refuses reads without its own credential; it is marked as an expected failure until the
+server can enforce that, and fails the suite as soon as it passes, so the boundary is
+re-examined. The skill-store suite in `tests/test_skill_quipu.py` also runs in an `http` lane.
+Both skip when `quipu-server` is not installed.
 
 ### 3.3 The person is a player too
 

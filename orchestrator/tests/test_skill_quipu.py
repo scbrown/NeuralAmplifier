@@ -35,13 +35,20 @@ from neural_amplifier.skill_shapes import SKILL_BASE, to_turtle, version_iri
 from neural_amplifier.skills import Skill, SkillStore, content_hash
 
 sys.path.insert(0, str(Path(__file__).parent))
+import quipu_servers  # noqa: E402
 import test_practice  # noqa: E402
 import test_skills  # noqa: E402
 from test_practice import trials  # noqa: E402,F401  (fixtures the parity tests take)
 from test_skills import runner  # noqa: E402,F401
 
 HAVE_QP = shutil.which("qp") is not None
-LANES = ["fake", pytest.param("qp", marks=pytest.mark.skipif(not HAVE_QP, reason="qp absent"))]
+LANES = [
+    "fake",
+    pytest.param("qp", marks=pytest.mark.skipif(not HAVE_QP, reason="qp absent")),
+    pytest.param(
+        "http", marks=pytest.mark.skipif(not quipu_servers.HAVE_SERVER, reason="no quipu-server")
+    ),
+]
 
 CODE = 'def on_decision(view):\n    return choose(view["action_space"][0]["id"], "first")\n'
 OTHER = CODE.replace('"first"', '"first offered"')
@@ -53,10 +60,18 @@ def lane(request: pytest.FixtureRequest) -> str:
 
 
 @pytest.fixture
-def new_backend(lane: str, tmp_path_factory: pytest.TempPathFactory) -> Callable[[], SkillBackend]:
+def new_backend(
+    lane: str, tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRequest
+) -> Callable[[], SkillBackend]:
     def make() -> SkillBackend:
         if lane == "fake":
             return FakeBackend()
+        if lane == "http":
+            from neural_amplifier.skill_http import HttpStoreBackend  # noqa: PLC0415
+
+            server = quipu_servers.start(tmp_path_factory.mktemp("http"))
+            request.addfinalizer(server.stop)
+            return HttpStoreBackend(server.url, token_file=server.token_file)
         return QpBackend(tmp_path_factory.mktemp("qp") / "skills.db")
 
     return make
