@@ -380,6 +380,43 @@ class Orchestrator:
         self.telemetry.emit(record)
         return Result(orders=final, record=record)
 
+    def record_seat_review(
+        self,
+        world_view: WorldView,
+        *,
+        review_id: str,
+        acted: bool,
+        issued: list[str],
+        rejected: list[str],
+    ) -> DecisionRecord:
+        """Record a closed attached-strategist review without calling the brain again."""
+        fog = redact(world_view)
+        world_view = fog.world_view.model_copy(
+            update={"scope": "turn", "surface_id": "faction.strategy_review", "action_space": []}
+        )
+        current = self.plan.in_force(world_view.turn) if self.plan is not None else []
+        world_view = world_view.model_copy(
+            update={"directives": evaluate(current, world_view) or None}
+        )
+        if self.store is not None:
+            self.store.put(world_view)
+        orders = Orders(degraded=not acted)
+        record = self._record(
+            world_view=world_view,
+            orders=orders,
+            degrade_reason=None if acted else "review_missed",
+            latency_ms=0,
+            unknown=0,
+            fog=fog,
+            knowledge=Knowledge(
+                quipu_absent=self.retriever is None, hank_absent=self.guard is None
+            ),
+            plan=self._plan_block(world_view, orders, issued, rejected, self.plan is not None, []),
+            tier="review",
+        ).model_copy(update={"review_id": review_id})
+        self.telemetry.emit(record)
+        return record
+
     def decide(self, world_view: WorldView) -> Result:
         started = time.monotonic()
         degrade_reason: str | None = None
@@ -1144,6 +1181,7 @@ class Orchestrator:
             degrade_reason=degrade_reason,
             fairness_profile=[h.id for h in fairness.handicaps] if fairness else [],
             # What answered, when the provider said; else what was configured; else the lane.
+            brain=answered.name,
             model=orders.served_model or getattr(answered, "model", None) or answered.name,
             seat=seat.faction_id if seat is not None else None,
             seat_principal=seat.principal if seat is not None else None,

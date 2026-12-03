@@ -26,7 +26,7 @@ from .config import Config
 from .config import load as load_config
 from .contract import Choice, Directive, Orders, WorldView
 from .coverage import report
-from .decisions import DecisionLog
+from .decisions import DecisionLog, PlanBlock
 from .deferrals import DeferralSet
 from .directives import DirectiveStore, accept
 from .doorbell import Doorbell
@@ -54,7 +54,7 @@ from .seats import SEAT_HEADER, SeatRouter, SeatTokens, seat_entities
 from .skill_quipu import FakeBackend, SeatSkills, SkillBackend, SkillLibrary, SkillWriteRefused
 from .skills import SkillBrain
 from .spend import SpendLedger, resume_game_id
-from .strategist import ReviewScheduler, WriteKind, every_from_env
+from .strategist import Review, ReviewScheduler, WriteKind, every_from_env
 from .telemetry import OtelSink, Sink, sinks_for
 from .turnplan import PlanEntry, PlanError, PlanStore, TurnPlan
 from .turnplan import validate as validate_plan
@@ -778,6 +778,15 @@ def create_app(
     app.state.seat_skills = seat_skills
     app.state.skill_game = skill_game
 
+    def closed_review(world_view: WorldView, review: Review) -> None:
+        orchestrator.record_seat_review(
+            world_view,
+            review_id=review.id,
+            acted=review.answered_by is not None,
+            issued=review.issued,
+            rejected=review.rejected,
+        )
+
     reviews = (
         ReviewScheduler(
             router.seats,
@@ -786,6 +795,7 @@ def create_app(
             every=every_from_env(),
             ledger_for=ledger_for,
             game_id=orchestrator.game_id,
+            on_close=closed_review,
         )
         if router is not None
         else None
@@ -1331,6 +1341,8 @@ def create_app(
             and isinstance(practice_driver, PracticeBrain)
         ):
             practice_driver.record(practice_decisions, world_view)
+        if reviews is not None:
+            reviews.note_decision(world_view.faction_id, result.record.plan)
         turn_store.note_answered(world_view)
         # Report back to whoever answered this, if anyone did. The agent asked for one thing;
         # validation and the policy guard sit between that and what ran, and an agent told its
@@ -1452,6 +1464,10 @@ def create_app(
 
             accepted, rejected = accept([directive], pending.world_view)
             if rejected:
+                if reviews is not None:
+                    reviews.note_decision(
+                        pending.world_view.faction_id, PlanBlock(rejected=rejected)
+                    )
                 raise HTTPException(422, rejected[0])
             pending.proposed_directives.extend(accepted)
             carried = _selected(
