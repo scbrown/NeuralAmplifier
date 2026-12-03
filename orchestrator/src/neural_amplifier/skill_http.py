@@ -35,20 +35,19 @@ import stat
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 import httpx
 
 from .skill_quipu import (
     BASE,
-    SHAPES_PATH,
     CommonsReadOnly,
     SkillBackend,
     SkillLibrary,
     SkillWriteRefused,
     Triple,
-    shapes_bytes,
 )
+from .skill_shapes import SHAPES_PATH, shapes_bytes
 
 __all__ = [
     "HttpStoreBackend",
@@ -340,7 +339,7 @@ def _entry(name: str, value: Any) -> _Store:
     return _Store(url, path)
 
 
-def _is_tx(value: Any, *, allow_zero: bool = False) -> bool:
+def _is_tx(value: Any, *, allow_zero: bool = False) -> TypeGuard[int]:
     return (
         isinstance(value, int)
         and not isinstance(value, bool)
