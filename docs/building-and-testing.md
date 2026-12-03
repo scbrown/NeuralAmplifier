@@ -194,6 +194,14 @@ control examples under a 2,500-character cap, plus counted candidate choices and
 against control. Older logs produce no examples and still parse. The game-free orchestrator
 suite tests this feedback path, including the bounds and legacy report serialization.
 
+Each decision row also records the engine's own answer: `native_choice` (the id the engine
+would apply), `native_label` (its offered label) and `agreed_with_native` (whether the
+answered action matches it). These are null when the adapter withholds the answer, as it does
+on `base.production`, or names an id outside the offered actions. Game-host trial reports
+count native answers per surface (`native_choices`). A policy that only repeats the engine's
+answer cannot change a trajectory, and these fields let a trial show that instead of reading
+identical outcomes as "no effect".
+
 ## Offline practice preregistration
 
 `just practice-prereg test` runs synthetic endpoint and invalid-arm checks without

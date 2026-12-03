@@ -17,6 +17,9 @@ from neural_amplifier.seats import SeatRouter
 from neural_amplifier.service import create_app
 from neural_amplifier.skills import SkillBrain, SkillStore, _skill_to_json
 
+# Bounded detail beside each row (view, labels, the engine's own answer); tested elsewhere.
+DETAIL = {"view", "action_label", "native_choice", "native_label", "agreed_with_native"}
+
 
 @pytest.fixture
 def candidate(tmp_path, monkeypatch):
@@ -287,9 +290,7 @@ def test_practice_records_only_its_faction(candidate, monkeypatch, tmp_path, sea
     for faction in [3, 4]:
         assert client.post("/decide", json=view(faction=faction)).status_code == 200
     rows = [json.loads(line) for line in evidence.read_text().splitlines()]
-    assert [
-        {k: v for k, v in row.items() if k not in {"view", "action_label"}} for row in rows
-    ] == [
+    assert [{k: v for k, v in row.items() if k not in DETAIL} for row in rows] == [
         {"surface": "faction.research", "action_id": "tech:2", "kept": True, "fell_through": False}
     ]
 
@@ -329,9 +330,7 @@ def test_guard_refusals_survive_repairs_and_fallback(candidate, monkeypatch, tmp
     assert response.status_code == 200
     rows = [json.loads(line) for line in evidence.read_text().splitlines()]
     # One decision, however many repairs: the final attempt's refused answer, recorded once.
-    assert [
-        {k: v for k, v in row.items() if k not in {"view", "action_label"}} for row in rows
-    ] == [
+    assert [{k: v for k, v in row.items() if k not in DETAIL} for row in rows] == [
         {"surface": "faction.research", "action_id": "tech:2", "kept": False, "fell_through": False}
     ]
 

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .contract import Orders, WorldView
+from .orchestrator import _native_choice
 from .skills import Skill, SkillBrain, SkillStore, _skill_from_json, hash_matches
 
 
@@ -113,9 +114,20 @@ class PracticeBrain(SkillBrain):
             ],
         }
         labels = {action.id: action.action[:60] for action in view.action_space}
+        # The engine's own answer, so a trial can tell "the policy chose what the engine would
+        # have chosen" from "the choice had no effect". None where the adapter withholds it
+        # (base.production, na-glk) or names something outside the offered ids.
+        native = _native_choice(view)
         for row in rows:
             row["view"] = summary
             row["action_label"] = labels.get(row["action_id"])
+            row["native_choice"] = native
+            row["native_label"] = labels.get(native) if native is not None else None
+            row["agreed_with_native"] = (
+                None
+                if native is None or native not in labels or row["action_id"] is None
+                else row["action_id"] == native
+            )
         with Path(path).open("a", encoding="utf-8") as stream:
             for row in rows:
                 stream.write(json.dumps(row) + "\n")

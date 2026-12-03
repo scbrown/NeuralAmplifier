@@ -135,6 +135,21 @@ def parse_decision_views(stdout: str, label: str) -> list[dict[str, Any]]:
     return rows
 
 
+def native_counts(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
+    """Per surface, how often each action id was the engine's own answer.
+
+    Rows without ``native_choice`` (older logs, or a withheld answer) are not counted.
+    """
+    counts: dict[str, dict[str, int]] = {}
+    for row in rows:
+        native = row.get("native_choice")
+        if native is None:
+            continue
+        surface = counts.setdefault(str(row.get("surface") or ""), {})
+        surface[str(native)] = surface.get(str(native), 0) + 1
+    return counts
+
+
 def parse_rng_seed(stdout: str, label: str) -> int:
     """Read exactly one acknowledged uint32 reseed for this practice arm."""
     current = None
@@ -200,6 +215,7 @@ class GameHostTrialRunner:
         self.rng_seeds: dict[Seed, int] = {}
         self.control_examples: dict[Seed, list[dict[str, Any]]] = {}
         self.chosen_actions: dict[Seed, tuple[tuple[str, str], ...]] = {}
+        self.native_choices: dict[Seed, dict[str, dict[str, int]]] = {}
         self.timeout = timeout
         self.run_process: Run = run or _run
 
@@ -218,6 +234,7 @@ class GameHostTrialRunner:
         self, skill: Skill, seed: Seed
     ) -> tuple[list[dict[str, float]], dict[str, str] | None]:
         self.chosen_actions[seed] = ()
+        self.native_choices[seed] = {}
         with tempfile.TemporaryDirectory(prefix="na-practice-") as tmp:
             path = Path(tmp) / f"{skill.name}-v{skill.version}.json"
             path.write_text(json.dumps(_skill_to_json(skill), sort_keys=True), encoding="utf-8")
@@ -275,14 +292,16 @@ class GameHostTrialRunner:
             try:
                 self.evidence[seed] = parse_decisions(stdout, seed.label)
                 self.rng_seeds[seed] = parse_rng_seed(stdout, seed.label)
+                views = parse_decision_views(stdout, seed.label)
                 self.chosen_actions[seed] = tuple(
                     (
                         str(row.get("surface") or ""),
                         str(row.get("action_label") or row.get("action_id") or ""),
                     )
-                    for row in parse_decision_views(stdout, seed.label)
+                    for row in views
                     if not row.get("fell_through", True)
                 )
+                self.native_choices[seed] = native_counts(views)
             except ValueError as exc:
                 detail = str(exc)
         return rows, None if detail is None else {"failure": "host", "detail": detail}
@@ -351,6 +370,7 @@ class GameHostTrialRunner:
             rng_seed=self.rng_seeds[seed],
             control_examples=tuple(self.control_examples.get(seed, [])),
             chosen_actions=self.chosen_actions.get(seed, ()),
+            native_choices=self.native_choices.get(seed, {}),
             fell_through=not orders,
         )
 
