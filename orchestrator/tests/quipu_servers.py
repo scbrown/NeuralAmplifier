@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 import shutil
 import socket
@@ -41,8 +42,16 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def start(root: Path) -> Server:
+def start(root: Path, *, bearer_reads: bool = True) -> Server:
     """One writable store on its own server, with its own bearer in a 0600 file."""
+    version = subprocess.run(
+        ["quipu-server", "--version"], check=True, capture_output=True, text=True
+    ).stdout
+    match = re.search(r"quipu-server (\d+)\.(\d+)\.(\d+)", version)
+    if match is None or tuple(map(int, match.groups())) < (0, 19, 11):
+        raise RuntimeError("HTTP store tests require quipu-server >= 0.19.11 for bearer reads")
+    print(version.strip())
+    print(f"bearer_reads={bearer_reads}")
     root.mkdir(parents=True, exist_ok=True)
     port = _free_port()
     token = secrets.token_hex(24)
@@ -54,6 +63,7 @@ def start(root: Path) -> Server:
     (root / ".bobbin" / "config.toml").write_text(
         f'[quipu]\ndb = "{db}"\n'
         f'[quipu.server]\nenabled = true\nbind = "127.0.0.1:{port}"\nauth_token = "{token}"\n'
+        + ('read_auth = "bearer"\n' if bearer_reads else "")
     )
     process = subprocess.Popen(
         ["quipu-server", "--db", str(db), "--bind", f"127.0.0.1:{port}"],
@@ -67,7 +77,14 @@ def start(root: Path) -> Server:
         if process.poll() is not None:
             raise RuntimeError(f"quipu-server exited {process.returncode} during startup")
         try:
-            if httpx.get(server.url + "/watermark", timeout=1).status_code == 200:
+            if (
+                httpx.get(
+                    server.url + "/watermark",
+                    headers={"Authorization": f"Bearer {token}"},
+                    timeout=1,
+                ).status_code
+                == 200
+            ):
                 return server
         except httpx.HTTPError:
             pass
