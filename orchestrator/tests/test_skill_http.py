@@ -84,10 +84,11 @@ def test_a_seat_credential_cannot_write_a_sibling_book(
     stores: dict[str, quipu_servers.Server], target: str, holder: str
 ) -> None:
     backend = cross(stores, target, holder)
-    before = backend.head()
+    owner = cross(stores, target, target)
+    before = owner.head()
     with pytest.raises(StoreCredentialRefused):
         backend.knot(TRIPLE)
-    assert backend.head() == before
+    assert owner.head() == before
 
 
 @needs_server
@@ -98,7 +99,7 @@ def test_a_seat_credential_cannot_write_the_commons(
     backend = cross(stores, "commons", seat)
     with pytest.raises(StoreCredentialRefused):
         backend.knot(TRIPLE)
-    assert backend.head() == 0
+    assert cross(stores, "commons", "commons").head() == 0
 
 
 @needs_server
@@ -107,7 +108,7 @@ def test_no_credential_writes_nothing(stores: dict[str, quipu_servers.Server]) -
         anonymous = HttpStoreBackend(stores[name].url, token_file=None, label=name)
         with pytest.raises(StoreCredentialRefused):
             anonymous.knot(TRIPLE)
-        assert anonymous.head() == 0
+        assert cross(stores, name, name).head() == 0
 
 
 @needs_server
@@ -143,24 +144,22 @@ def test_a_read_only_view_refuses_before_any_request(
 
 
 @needs_server
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "a writable quipu-server serves reads without a credential; until the server can require "
-        "the store's own credential for reads, a seat book is private only because the "
-        "orchestrator never routes a seat to another seat's store"
-    ),
+@pytest.mark.parametrize(
+    ("target", "sibling"),
+    [("alpha", "beta"), ("beta", "alpha"), ("commons", "alpha"), ("commons", "beta")],
 )
-@pytest.mark.parametrize("holder", [None, "beta"])
+@pytest.mark.parametrize("holder", [None, "sibling"])
 def test_leak_probe_a_seat_book_refuses_reads_without_its_own_credential(
-    stores: dict[str, quipu_servers.Server], holder: str | None
+    stores: dict[str, quipu_servers.Server], target: str, sibling: str, holder: str | None
 ) -> None:
-    owner = HttpStoreBackend(stores["alpha"].url, token_file=stores["alpha"].token_file)
-    owner.knot(TRIPLE)
-    token = None if holder is None else stores[holder].token_file
-    reader = HttpStoreBackend(stores["alpha"].url, token_file=token, label="alpha")
+    owner = cross(stores, target, target)
+    tx = owner.knot(TRIPLE)
+    token = None if holder is None else stores[sibling].token_file
+    reader = HttpStoreBackend(stores[target].url, token_file=token, label=target)
     with pytest.raises(StoreCredentialRefused):
         reader.triples()
+    with pytest.raises(StoreCredentialRefused):
+        reader.triples(tx=tx)
     with pytest.raises(StoreCredentialRefused):
         reader.head()
 
@@ -315,3 +314,71 @@ def test_book_store_survives_a_new_backend_instance(tmp_path: Path) -> None:
         assert again.get("kept") is not None
     finally:
         server.stop()
+
+
+@needs_server
+def test_owner_reads_head_and_pinned_transaction(stores: dict[str, quipu_servers.Server]) -> None:
+    for name in stores:
+        owner = cross(stores, name, name)
+        first = owner.knot(TRIPLE)
+        second = owner.knot(TRIPLE.replace('"x"', '"y"'))
+        assert owner.head() == second > first
+        assert {t[2] for t in owner.triples(first)} == {"x"}
+        assert {t[2] for t in owner.triples()} == {"x", "y"}
+
+
+@needs_server
+@pytest.mark.parametrize("name", ["alpha", "beta", "commons"])
+def test_all_backend_read_routes_refuse_anonymous_access(
+    stores: dict[str, quipu_servers.Server], name: str
+) -> None:
+    server = stores[name]
+    owner = cross(stores, name, name)
+    tx = owner.knot(TRIPLE)
+    routes = [
+        ("GET", "/watermark", None),
+        ("POST", "/query", {"query": "SELECT ?s ?p ?o WHERE { ?s ?p ?o }"}),
+        ("POST", "/query", {"query": "SELECT ?s ?p ?o WHERE { ?s ?p ?o }", "tx": tx}),
+        ("POST", "/knot/status", {"write_id": "probe", "request": {"turtle": TRIPLE}}),
+    ]
+    for method, path, body in routes:
+        response = httpx.request(method, server.url + path, json=body)
+        assert response.status_code in (401, 403), path
+
+
+@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize("route", ["/query", "/watermark", "/knot/status"])
+def test_read_refusals_are_typed_and_redacted(tmp_path: Path, status: int, route: str) -> None:
+    backend, _ = scripted(
+        tmp_path,
+        {
+            route: [
+                httpx.Response(
+                    status, json={"reason": "secret-token-value at http://seat-store.invalid:4242"}
+                )
+            ]
+        },
+    )
+    call = {
+        "/query": backend.triples,
+        "/watermark": backend.head,
+        "/knot/status": lambda: backend.reconcile("probe", TRIPLE),
+    }[route]
+    with pytest.raises(StoreCredentialRefused) as err:
+        call()
+    message = f"{err.value} {err.value!r} {err.value.__cause__!r}"
+    assert "seat alpha" in message
+    assert "secret-token-value" not in message
+    assert "seat-store.invalid" not in message
+
+
+@pytest.mark.parametrize("version", ["quipu-server 0.19.10", "unknown"])
+def test_server_helper_refuses_unsupported_versions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str
+) -> None:
+    monkeypatch.setattr(
+        quipu_servers.subprocess, "run", lambda *a, **kw: type("Result", (), {"stdout": version})()
+    )
+    with pytest.raises(RuntimeError, match=">= 0.19.11"):
+        quipu_servers.start(tmp_path / "old")
+    assert not (tmp_path / "old").exists()

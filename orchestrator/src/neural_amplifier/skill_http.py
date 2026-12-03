@@ -11,11 +11,10 @@ orchestrator's side of that arrangement:
   orchestrator reads. A seat never sees a URL or a credential, and an identity the registry
   does not name is refused; there is no fallback to a local store.
 
-What the server does and does not enforce matters here. A seat server refuses a write without
-its own bearer. Reads are open by default on a writable ``quipu-server``, so isolation of one
-seat's book from another's reads is enforced HERE, by never routing a seat to another seat's
-store, until the server can require the store's credential for reads as well.
-``tests/test_skill_http.py`` carries a leak probe that records the server-side state.
+Each server must require its own bearer for reads as well as writes: Quipu >= 0.19.11,
+with ``read_auth = "bearer"`` under ``[quipu.server]``. The orchestrator also routes each
+seat only to its own store; seats never receive store credentials.
+``tests/test_skill_http.py`` requires the server-side read boundary in its leak probe.
 
 Writes are never retried blindly. Each ``knot`` carries a fresh ``X-Quipu-Write-Id``; when the
 answer is lost (a timeout, a dropped connection, a 5xx), the outcome is read back through
@@ -140,7 +139,7 @@ class HttpStoreBackend:
     def _body(self, response: httpx.Response, verb: str) -> dict[str, Any]:
         if response.status_code in (401, 403):
             raise StoreCredentialRefused(
-                f"{self.label}: {verb} refused the credential ({_reason(response)})"
+                f"{self.label}: {verb} refused the credential (HTTP {response.status_code})"
             )
         if response.status_code != 200:
             raise RuntimeError(f"{self.label}: {verb} answered HTTP {response.status_code}")
@@ -187,9 +186,7 @@ class HttpStoreBackend:
                 raise SkillWriteRefused(_violations(self.label, "knot", body))
             return self._settle(write_id, request)
         if code in (401, 403):
-            raise StoreCredentialRefused(
-                f"{self.label}: knot refused the credential ({_reason(response)})"
-            )
+            raise StoreCredentialRefused(f"{self.label}: knot refused the credential (HTTP {code})")
         if code in (400, 409, 422):
             body = _json_or_none(response) or {}
             raise SkillWriteRefused(_violations(self.label, "knot", body, code))
@@ -353,11 +350,6 @@ def _json_or_none(response: httpx.Response) -> dict[str, Any] | None:
     except json.JSONDecodeError:
         return None
     return body if isinstance(body, dict) else None
-
-
-def _reason(response: httpx.Response) -> str:
-    body = _json_or_none(response) or {}
-    return str(body.get("reason") or body.get("reason_code") or f"HTTP {response.status_code}")
 
 
 def _violations(label: str, verb: str, body: dict[str, Any], code: int | None = None) -> str:

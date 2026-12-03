@@ -196,10 +196,10 @@ faction-name tenant.
   writes and do not restrict reads.
 - A seat's bearer is scoped to its own database. The orchestrator reads the seat's database
   for retrieval on that seat's decisions, plus the shared read-only datalinks dataset. A seat
-  never holds a Quipu URL, for the same reason it never holds a Yupana one. The bearer gates
-  **writes** today: a writable `quipu-server` serves reads without a credential, so a seat's book
-  is private on the server only once the server can require the store's own credential for
-  reads. Until then the orchestrator is the read boundary (below).
+  never holds a Quipu URL or bearer. Each server must run Quipu >= 0.19.11 with
+  `read_auth = "bearer"` under `[quipu.server]` and its own `auth_token`, so the store's
+  credential gates reads as well as writes. The orchestrator also routes each seat only to
+  its own book.
 - A **commons dataset** for promoted skills: read-only to every seat and written only by the
   promotion step, which an operator approves. A skill reaches the commons by promotion, never
   by a seat writing there.
@@ -225,10 +225,11 @@ store by its registry label, never by URL or credential.
 each seat reading and writing its own book, the book surviving into a later game, a seat's
 bearer refused on a sibling's store and on the commons in both directions, anonymous writes
 refused, and the commons written only by publication. Its **leak probe** asserts that a seat
-book refuses reads without its own credential; it is marked as an expected failure until the
-server can enforce that, and fails the suite as soon as it passes, so the boundary is
-re-examined. The skill-store suite in `tests/test_skill_quipu.py` also runs in an `http` lane.
-Both skip when `quipu-server` is not installed.
+book refuses anonymous and sibling-bearer reads, including pinned reads and every read route
+used by the backend. Owners can read both the current head and a pinned transaction.
+The skill-store suite in `tests/test_skill_quipu.py` also runs in an `http` lane.
+Both skip when `quipu-server` is not installed; an installed version below 0.19.11 fails clearly.
+This qualifies disposable source tests only; live provisioning and activation remain separate.
 
 ### 3.3 The person is a player too
 
