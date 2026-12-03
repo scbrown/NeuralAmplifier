@@ -168,3 +168,91 @@ def test_reseed_acknowledgement_must_match(tmp_path, payload):
         timeout=30,
     )
     assert result.returncode == 1
+
+
+@pytest.mark.parametrize("state", ["pending", "claimed", "empty", "expired", "unavailable"])
+def test_stats_wait_distinguishes_a_held_seat(tmp_path, state):
+    """Exercise the real shell command wait and sample against a fake game/queue."""
+    import http.server
+    import threading
+    import time
+
+    result = tmp_path / "na-command-result"
+
+    class Queue(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            assert self.path == "/agent/waiting"
+            assert self.headers["X-NA-Seat"] == "test-seat"
+            if state == "unavailable":
+                self.send_error(403)
+                return
+            rows = (
+                []
+                if state == "empty"
+                else [
+                    {
+                        "surface_id": "base.production",
+                        "status": "claimed" if state == "expired" else state,
+                        "age_seconds": 12,
+                    }
+                ]
+            )
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"waiting": rows}).encode())
+            if state in ("pending", "claimed"):
+                # A seat answers; the engine can now consume the original stats command.
+                time.sleep(0.03)
+                result.write_text('{"turn":48,"detail":""}')
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Queue)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    (tmp_path / "thinker.ini").write_text(
+        f"[thinker]\nllm_endpoint=http://127.0.0.1:{server.server_port}\nllm_timeout_ms=10\n"
+    )
+    source = (SCRIPT.parent / "fixture_arms.sh").read_text()
+    functions = source[source.index("command_result() {") : source.index('for arm in "$@"; do')]
+    env = {
+        **os.environ,
+        "NA_SEAT_TOKEN": "test-seat",
+        "FIXTURE_COMMAND_WAIT_ATTEMPTS": "1",
+        "FIXTURE_COMMAND_WAIT_DELAY": "0.01",
+        "FIXTURE_HELD_DECISION_WAIT_SECONDS": "0.15",
+    }
+    try:
+        run = subprocess.run(
+            [
+                "bash",
+                "-c",
+                'set -euo pipefail\nNA="$1"; G="$2"; stats_command=move-stats\n'
+                + functions
+                + "\nsample",
+                "test",
+                str(SCRIPT.parent.parent),
+                str(tmp_path),
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+    assert (tmp_path / "na-command").read_text() == "move-stats"
+    if state in ("pending", "claimed"):
+        assert run.returncode == 0, run.stderr
+        assert "stats deferred: seat decision base.production pending since" in run.stderr
+        assert "unanswered" not in run.stderr
+    elif state == "expired":
+        assert run.returncode == 1
+        assert "fixture stats timed out: seat decision base.production pending since" in run.stderr
+        assert "unanswered" not in run.stderr
+    else:
+        assert run.returncode == 1
+        assert run.stderr.strip() == "fixture stats command unanswered"

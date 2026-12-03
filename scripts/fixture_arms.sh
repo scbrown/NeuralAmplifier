@@ -81,7 +81,14 @@ command_result() {
 }
 
 sample() {
-  command_result "$stats_command" || { echo "fixture stats command unanswered" >&2; return 1; }
+  if ! command_result "$stats_command"; then
+    local wait_status=0
+    python3 "$NA/scripts/fixture-runtime.py" wait-stats "$G" || wait_status=$?
+    if [ "$wait_status" -ne 0 ]; then
+      [ "$wait_status" -eq 2 ] || echo "fixture stats command unanswered" >&2
+      return 1
+    fi
+  fi
   python3 "$NA/scripts/fixture-stats.py" "$G/na-command-result"
 }
 
