@@ -48,6 +48,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          # Pinned: an unpinned setup-uv installs whatever uv is newest on each run.
+          version: "0.13.12"
       - working-directory: orchestrator
         # No game, no adapter, no API key: the scripted brain is the default,
         # so this lane is fast, free, and deterministic.

@@ -33,6 +33,9 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
 
       - uses: astral-sh/setup-uv@v5
+        with:
+          # Pinned: an unpinned setup-uv installs whatever uv is newest on each run.
+          version: "0.13.12"
 
       - name: Verify version matches tag
         working-directory: orchestrator
