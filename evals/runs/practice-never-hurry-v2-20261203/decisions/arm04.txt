@@ -1,0 +1,22 @@
+=== ARM as_captured start_turn=37   setup: none
+    turn=37 energy_reserves=179 energy_income=16 labs_output=9 base_count=4 pop_total=8 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    reseed=1
+    turn=38 energy_reserves=186 energy_income=16 labs_output=9 base_count=4 pop_total=8 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=39 energy_reserves=193 energy_income=17 labs_output=10 base_count=4 pop_total=9 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=40 energy_reserves=200 energy_income=17 labs_output=10 base_count=4 pop_total=9 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=41 energy_reserves=207 energy_income=16 labs_output=9 base_count=4 pop_total=8 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=42 energy_reserves=214 energy_income=17 labs_output=10 base_count=4 pop_total=9 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=43 energy_reserves=236 energy_income=18 labs_output=11 base_count=5 pop_total=10 military_units=7 drone_total=1 units_in_foreign_territory=0 factions_at_war=1
+    turn=44 energy_reserves=243 energy_income=18 labs_output=11 base_count=5 pop_total=11 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=45 energy_reserves=250 energy_income=18 labs_output=11 base_count=5 pop_total=11 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=46 energy_reserves=257 energy_income=18 labs_output=11 base_count=5 pop_total=11 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=2
+    turn=47 energy_reserves=264 energy_income=18 labs_output=11 base_count=6 pop_total=10 military_units=6 drone_total=0 units_in_foreign_territory=0 factions_at_war=2
+    turn=48 energy_reserves=272 energy_income=20 labs_output=12 base_count=6 pop_total=11 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=2
+    turn=49 energy_reserves=280 energy_income=19 labs_output=11 base_count=6 pop_total=10 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=2
+    turn=50 energy_reserves=288 energy_income=19 labs_output=11 base_count=7 pop_total=10 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=2
+    turn=51 energy_reserves=296 energy_income=20 labs_output=12 base_count=7 pop_total=11 military_units=7 drone_total=0 units_in_foreign_territory=1 factions_at_war=2
+    turn=52 energy_reserves=304 energy_income=21 labs_output=13 base_count=7 pop_total=14 military_units=6 drone_total=0 units_in_foreign_territory=1 factions_at_war=2
+    decisions answered=76 fell_through=52 chosen=hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none outcomes=accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted
+=== done
+
+--- stderr ---
