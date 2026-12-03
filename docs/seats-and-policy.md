@@ -214,6 +214,11 @@ store's URL and bearer file, plus the commons, whose bearer belongs to the promo
 identity the file does not name is refused; there is no fallback to a local store. Bearer files
 must not be group- or other-readable, and every store needs its own URL and credential.
 
+The disposable HTTP tests report the server version and git SHA, the owner's head and pinned
+transaction IDs, and compare owner writes and read-back with bearer reads disabled and enabled.
+Run pytest with `-s` to retain those evidence lines; the anonymous and cross-seat leak probes
+are required passes on an installed supported server.
+
 A write whose answer is lost is read back through `POST /knot/status` with the write's id before
 anything else happens. It returns the transaction if the server finished it, says so if it never
 started, and otherwise raises `WriteOutcomeUnknown` for `reconcile`, without sending it twice. A

@@ -322,6 +322,7 @@ def test_owner_reads_head_and_pinned_transaction(stores: dict[str, quipu_servers
         owner = cross(stores, name, name)
         first = owner.knot(TRIPLE)
         second = owner.knot(TRIPLE.replace('"x"', '"y"'))
+        print(f"{name}: owner head tx={second}; pinned tx={first}")
         assert owner.head() == second > first
         assert {t[2] for t in owner.triples(first)} == {"x"}
         assert {t[2] for t in owner.triples()} == {"x", "y"}
@@ -382,3 +383,23 @@ def test_server_helper_refuses_unsupported_versions(
     with pytest.raises(RuntimeError, match=">= 0.19.11"):
         quipu_servers.start(tmp_path / "old")
     assert not (tmp_path / "old").exists()
+
+
+@needs_server
+def test_owner_write_and_readback_unchanged_with_bearer_reads(tmp_path: Path) -> None:
+    results = []
+    for enabled in (False, True):
+        server = quipu_servers.start(tmp_path / str(enabled), bearer_reads=enabled)
+        try:
+            owner = HttpStoreBackend(server.url, token_file=server.token_file)
+            tx = owner.knot(TRIPLE)
+            rows = owner.triples(tx)
+            assert tx > 0
+            assert rows == [
+                ("http://neuralamplifier.local/t/a", "http://neuralamplifier.local/t/p", "x", False)
+            ]
+            results.append(rows)
+            print(f"bearer_reads={enabled}: owner write tx={tx}, read-back PASS")
+        finally:
+            server.stop()
+    assert results[0] == results[1]
