@@ -2,11 +2,14 @@
 """Read fixture start turns and detect a live game in an owned Wine prefix."""
 
 import configparser
+import datetime
 import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
+from urllib import error, request
 
 
 def practice_routing(path: Path, faction: int) -> None:
@@ -101,6 +104,56 @@ def loaded(result_path: Path, start: int) -> bool:
     )
 
 
+def wait_stats(play: Path) -> int:
+    """Extend a stats wait only when the serving queue confirms a held decision.
+
+    Never reissue the command: the engine will consume it after the seat answers.
+    The deadline is fixed at the first deferral, even if decisions change.
+    """
+    config = configparser.ConfigParser(
+        interpolation=None, inline_comment_prefixes=(";", "#"), strict=False
+    )
+    config.read(play / "thinker.ini")
+    endpoint = config.get("thinker", "llm_endpoint", fallback="http://127.0.0.1:8000")
+    timeout_ms = config.getint("thinker", "llm_timeout_ms", fallback=2500)
+    bound = float(os.environ.get("FIXTURE_HELD_DECISION_WAIT_SECONDS", timeout_ms / 1000 + 30))
+    if not 0 < bound < float("inf"):
+        raise ValueError("FIXTURE_HELD_DECISION_WAIT_SECONDS must be positive and finite")
+    delay = float(os.environ.get("FIXTURE_COMMAND_WAIT_DELAY", "1"))
+    headers = {"Content-Type": "application/json"}
+    if os.environ.get("NA_SEAT_TOKEN"):
+        headers["X-NA-Seat"] = os.environ["NA_SEAT_TOKEN"]
+    req = request.Request(
+        endpoint.rstrip("/") + "/agent/waiting", data=b"{}", headers=headers, method="POST"
+    )
+    started = time.monotonic()
+    try:
+        with request.urlopen(req, timeout=min(2, bound)) as response:
+            waiting = json.load(response)["waiting"]
+        held = next(row for row in waiting if row["status"] in ("pending", "claimed"))
+        surface = held["surface_id"]
+        age = float(held["age_seconds"])
+        if not isinstance(surface, str) or not 0 <= age < float("inf"):
+            return 1
+    except (OSError, error.URLError, ValueError, KeyError, TypeError, StopIteration):
+        return 1
+    since = datetime.datetime.fromtimestamp(time.time() - age, datetime.UTC).isoformat(
+        timespec="seconds"
+    )
+    detail = f"seat decision {surface} pending since {since}"
+    print(f"stats deferred: {detail}", file=sys.stderr, flush=True)
+    while True:
+        if (play / "na-command-result").is_file():
+            return 0
+        remaining = bound - (time.monotonic() - started)
+        if remaining <= 0:
+            print(
+                f"fixture stats timed out: {detail} (held wait bound {bound:g}s)", file=sys.stderr
+            )
+            return 2
+        time.sleep(min(max(delay, 0.01), remaining))
+
+
 def live_game(prefix: str) -> bool:
     expected = os.path.realpath(prefix)
     for process in Path("/proc").iterdir():
@@ -140,6 +193,8 @@ if __name__ == "__main__":
         print(json.loads(Path(sys.argv[2]).read_text())["turn"])
     elif sys.argv[1] == "loaded":
         sys.exit(0 if loaded(Path(sys.argv[2]), int(sys.argv[3])) else 1)
+    elif sys.argv[1] == "wait-stats":
+        sys.exit(wait_stats(Path(sys.argv[2])))
     elif sys.argv[1] == "live":
         sys.exit(0 if live_game(sys.argv[2]) else 1)
     else:

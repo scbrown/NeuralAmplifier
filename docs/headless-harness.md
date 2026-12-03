@@ -767,3 +767,22 @@ cycle, and it de-risks step 3 by removing the toolchain from the list of unknown
    in the harness image regardless.
 9. **Where the harness image lives.** A committed `Dockerfile` (Wine + Xvfb + MinGW, no game)
    that mounts `$SMAC_DIR` at run time keeps the assets out of the image entirely.
+
+### Stats sampling while an agent holds a decision
+
+`fixture_arms.sh` normally waits `FIXTURE_COMMAND_WAIT_ATTEMPTS` polls for a
+stats reply. If this expires, it checks the configured Thinker `llm_endpoint`'s
+read-only `/agent/waiting` queue. Set `NA_SEAT_TOKEN` for the seat being driven
+when the orchestrator uses seat authentication. An unavailable queue or no
+pending/claimed decision retains the `fixture stats command unanswered` failure.
+
+A confirmed hold prints `stats deferred: seat decision <surface> pending since <t>`
+to stderr and waits for the original command, without issuing it again. The
+separate `FIXTURE_HELD_DECISION_WAIT_SECONDS` bound defaults to the play directory's
+`thinker.ini` `llm_timeout_ms` plus 30 seconds (2500 ms if omitted). The bound starts
+at the queue check and does not reset. Expiry fails with the held surface and
+start time; the harness's failure exit code remains 1. The arm's overall timeout
+still applies, so allow enough time for a seated run.
+
+Run the game-free regression checks with
+`cd orchestrator && uv run pytest -q tests/test_fixture_runtime.py`.
