@@ -11,6 +11,12 @@
   ],
   "runs": [
     {
+      "id": "practice-never-hurry-v2-20261203",
+      "tables": ["never-hurry v2 preregistered trial: NEGATIVE, treatment applied to all 221 offers, every metric and sample identical to passthrough"],
+      "derives": [["evals/prereg/score_practice.py", "--spec", "evals/prereg/2026-12-02-practice-never-hurry-v2.json", "evals/runs/practice-never-hurry-v2-20261203/results.json"]],
+      "retained": "All 96 numeric samples, exact policy code, source pins, fixture hashes, per-arm treatment exposure, the driver event log and 738 per-decision rows. Game assets and save bytes stay outside the repository. Zero model calls."
+    },
+    {
       "id": "practice-never-hurry-20261202",
       "tables": ["never-hurry preregistered trial: scorer NEGATIVE with every difference 0; the policy never ran, so not a test of the hypothesis"],
       "derives": [["evals/prereg/score_practice.py", "evals/runs/practice-never-hurry-20261202/results.json"]],

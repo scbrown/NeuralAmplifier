@@ -1,0 +1,22 @@
+=== ARM as_captured start_turn=32   setup: none
+    turn=32 energy_reserves=137 energy_income=12 labs_output=7 base_count=3 pop_total=6 military_units=7 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    reseed=1
+    turn=33 energy_reserves=143 energy_income=14 labs_output=8 base_count=3 pop_total=7 military_units=8 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=34 energy_reserves=149 energy_income=14 labs_output=8 base_count=3 pop_total=7 military_units=8 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=35 energy_reserves=155 energy_income=14 labs_output=8 base_count=4 pop_total=7 military_units=8 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=36 energy_reserves=162 energy_income=16 labs_output=9 base_count=4 pop_total=8 military_units=8 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=37 energy_reserves=169 energy_income=16 labs_output=9 base_count=4 pop_total=8 military_units=8 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=38 energy_reserves=176 energy_income=16 labs_output=9 base_count=4 pop_total=8 military_units=8 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=39 energy_reserves=183 energy_income=17 labs_output=10 base_count=4 pop_total=9 military_units=9 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=40 energy_reserves=190 energy_income=17 labs_output=10 base_count=4 pop_total=9 military_units=9 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=41 energy_reserves=197 energy_income=16 labs_output=9 base_count=4 pop_total=8 military_units=9 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=42 energy_reserves=219 energy_income=17 labs_output=10 base_count=4 pop_total=9 military_units=9 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=43 energy_reserves=226 energy_income=18 labs_output=11 base_count=4 pop_total=10 military_units=9 drone_total=1 units_in_foreign_territory=0 factions_at_war=1
+    turn=44 energy_reserves=233 energy_income=17 labs_output=10 base_count=5 pop_total=11 military_units=9 drone_total=1 units_in_foreign_territory=0 factions_at_war=1
+    turn=45 energy_reserves=240 energy_income=18 labs_output=11 base_count=5 pop_total=12 military_units=11 drone_total=1 units_in_foreign_territory=0 factions_at_war=1
+    turn=46 energy_reserves=247 energy_income=18 labs_output=11 base_count=5 pop_total=11 military_units=11 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    turn=47 energy_reserves=254 energy_income=18 labs_output=11 base_count=5 pop_total=10 military_units=11 drone_total=0 units_in_foreign_territory=0 factions_at_war=1
+    decisions answered=60 fell_through=38 chosen=hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none,hurry:none outcomes=accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted,accepted
+=== done
+
+--- stderr ---
