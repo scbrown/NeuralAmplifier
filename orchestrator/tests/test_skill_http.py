@@ -7,6 +7,7 @@ this file covers what only several servers, or a misbehaving one, can show.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from collections.abc import Callable, Iterator
@@ -16,6 +17,7 @@ import httpx
 import pytest
 
 from neural_amplifier.skill_http import (
+    COMMITTED_TX_UNKNOWN,
     HttpStoreBackend,
     StoreCredentialRefused,
     StoreRegistry,
@@ -24,7 +26,14 @@ from neural_amplifier.skill_http import (
     WriteOutcomeUnknown,
     http_library,
 )
-from neural_amplifier.skill_quipu import CommonsReadOnly, QuipuSkillStore, SkillWriteRefused
+from neural_amplifier.skill_quipu import (
+    CommonsReadOnly,
+    FakeBackend,
+    QuipuSkillStore,
+    SkillLibrary,
+    SkillWriteRefused,
+    _parse_turtle,
+)
 
 sys.path.insert(0, str(Path(__file__).parent))
 import quipu_servers  # noqa: E402
@@ -256,13 +265,14 @@ def test_a_write_that_never_started_says_so(tmp_path: Path) -> None:
     assert calls.count("/knot") == 1
 
 
-def test_an_unknown_outcome_is_left_for_reconcile(tmp_path: Path) -> None:
+@pytest.mark.parametrize("state", ["running", "unknown"])
+def test_an_unknown_outcome_is_left_for_reconcile(tmp_path: Path, state: str) -> None:
     backend, calls = scripted(
         tmp_path,
         {
             "/knot": [httpx.ConnectError("reset")],
             "/knot/status": [
-                httpx.Response(200, json={"state": "running"}),
+                httpx.Response(200, json={"state": state}),
                 httpx.Response(
                     200, json={"state": "finished", "receipt": {"conforms": True, "tx_id": 9}}
                 ),
@@ -274,6 +284,169 @@ def test_an_unknown_outcome_is_left_for_reconcile(tmp_path: Path) -> None:
     assert calls.count("/knot") == 1
     assert backend.reconcile(unknown.value.write_id, TRIPLE) == 9
     assert calls.count("/knot") == 1
+
+
+@pytest.mark.parametrize("present", [True, False])
+def test_unknown_receipt_reads_facts_without_resending(
+    tmp_path: Path,
+    present: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    backend, calls = scripted(
+        tmp_path,
+        {
+            "/knot": [httpx.ReadError("reset")],
+            "/knot/status": [httpx.Response(200, json={"state": "unknown"}) for _ in range(2)],
+            "/query": [httpx.Response(200, json={"result": present})],
+        },
+    )
+    with pytest.raises(WriteOutcomeUnknown) as unknown:
+        backend.knot(TRIPLE)
+    with pytest.raises(WriteOutcomeUnknown):
+        backend.knot(TRIPLE)
+    assert backend.held_write == (unknown.value.write_id, TRIPLE)
+    if present:
+        assert backend.reconcile(unknown.value.write_id, TRIPLE) == COMMITTED_TX_UNKNOWN
+        assert backend.held_write is None
+        assert "committed by fact read-back" in caplog.text
+    else:
+        with pytest.raises(WriteOutcomeUnknown):
+            backend.reconcile(unknown.value.write_id, TRIPLE)
+        assert backend.held_write is not None
+    assert calls.count("/knot") == 1
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(200, json={"result": False}),
+        httpx.Response(200, json={"result": True, "truncated": True}),
+        httpx.Response(200, json={"error": "unsupported query"}),
+        httpx.Response(500),
+        httpx.ReadError("unreadable"),
+    ],
+)
+def test_fact_read_failure_or_absence_keeps_the_write_held(
+    tmp_path: Path,
+    answer: httpx.Response | Exception,
+) -> None:
+    backend, calls = scripted(
+        tmp_path,
+        {
+            "/knot/status": [httpx.Response(200, json={"state": "unknown"})],
+            "/query": [answer],
+        },
+    )
+    with pytest.raises(WriteOutcomeUnknown):
+        backend.reconcile("retained-id", TRIPLE)
+    with pytest.raises(WriteOutcomeUnknown):
+        backend.knot(TRIPLE)
+    assert backend.held_write == ("retained-id", TRIPLE)
+    assert "/knot" not in calls
+
+
+def test_not_started_releases_hold_but_only_a_new_call_writes(tmp_path: Path) -> None:
+    backend, calls = scripted(
+        tmp_path,
+        {
+            "/knot": [
+                httpx.ReadError("reset"),
+                httpx.Response(200, json={"conforms": True, "tx_id": 2}),
+            ],
+            "/knot/status": [
+                httpx.Response(200, json={"state": s}) for s in ("unknown", "not_started")
+            ],
+        },
+    )
+    with pytest.raises(WriteOutcomeUnknown) as unknown:
+        backend.knot(TRIPLE)
+    with pytest.raises(ValueError, match="match the held write"):
+        backend.reconcile(unknown.value.write_id, TRIPLE + TRIPLE)
+    assert backend.reconcile(unknown.value.write_id, TRIPLE) is None
+    assert calls.count("/knot") == 1
+    assert backend.held_write is None
+    assert backend.knot(TRIPLE) == 2
+
+
+@needs_server
+@pytest.mark.parametrize("caller", ["book", "publication"])
+def test_caller_holds_write_across_real_server_restart(
+    tmp_path: Path,
+    caller: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Commit, restart before delivering the answer, then reconcile durable facts."""
+    root = tmp_path / "restart"
+    server = quipu_servers.start(root)
+    writes = 0
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal server, writes
+        response = httpx.request(
+            request.method,
+            server.url + request.url.path,
+            content=request.content,
+            headers=dict(request.headers),
+        )
+        if request.url.path == "/knot":
+            writes += 1
+            assert response.status_code == 200, response.text
+            server.stop()
+            server = quipu_servers.start(root)
+            raise httpx.ReadError("answer lost across restart")
+        return response
+
+    backend = HttpStoreBackend(
+        "http://disposable.invalid",
+        token_file=server.token_file,
+        transport=httpx.MockTransport(handle),
+    )
+    try:
+        if caller == "book":
+            book = QuipuSkillStore(backend)
+            write = lambda: book.save("kept", "durable version", CODE)  # noqa: E731
+        else:
+            library = SkillLibrary(lambda _: FakeBackend(), backend)
+            library.start_game("g", ["alpha"])
+            library.book("alpha").save("kept", "durable publication", CODE)
+            library.close_game("g")
+            write = lambda: library.publish_at_game_end("alpha", "g")  # noqa: E731
+        with pytest.raises(WriteOutcomeUnknown) as unknown:
+            write()
+        assert unknown.value.state == "unknown"
+        assert backend.held_write is not None
+        write_id, turtle = backend.held_write
+        assert "contentHash" in turtle
+        if caller == "book":
+            with pytest.raises(WriteOutcomeUnknown):
+                write()
+        else:
+            # Even a different publication cannot bypass the held commons write.
+            library.start_game("next", ["alpha"])
+            library.book("alpha").save("another", "new content", CODE)
+            library.close_game("next")
+            with pytest.raises(WriteOutcomeUnknown):
+                library.publish_at_game_end("alpha", "next")
+        caplog.set_level("INFO")
+        assert backend.reconcile(write_id, turtle) == COMMITTED_TX_UNKNOWN
+        assert "committed by fact read-back" in caplog.text
+        assert writes == 1
+        digest = next(v for _, p, v, _ in _parse_turtle(turtle) if p.endswith("contentHash"))
+        assert not backend._facts_present(turtle.replace(digest, "0" * 64))
+        assert not backend._facts_present(turtle.replace('"candidate"', '"verified"'))
+        # An existing version/hash cannot prove that an additional state committed.
+        incomplete = turtle + TRIPLE
+        with pytest.raises(WriteOutcomeUnknown):
+            backend.reconcile("other-retained-id", incomplete)
+        assert backend.held_write == ("other-retained-id", incomplete)
+        if caller == "book":
+            assert QuipuSkillStore(backend).get("kept") is not None
+        else:
+            assert library.publish_at_game_end("alpha", "g") == []
+            assert writes == 1
+    finally:
+        server.stop()
 
 
 def test_a_shape_refusal_reported_with_http_200_is_still_a_refusal(tmp_path: Path) -> None:
@@ -511,3 +684,57 @@ def test_store_request_log_filter_leaves_other_http_clients_unchanged(
     with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client:
         client.get("http://unrelated.example/health")
     assert "http://unrelated.example/health" in caplog.text
+
+
+@pytest.mark.parametrize("caller", ["book", "publication"])
+def test_callers_report_and_hold_original_unknown_batch(caller, caplog) -> None:
+    calls = []
+
+    def handle(request):
+        calls.append(request.url.path)
+        if request.url.path == "/knot":
+            raise httpx.ReadError("answer lost")
+        return httpx.Response(
+            200,
+            json={
+                "/query": {"rows": []},
+                "/watermark": {"watermark_tx": 0},
+                "/validate": {"conforms": True},
+                "/knot/status": {"state": "unknown"},
+            }[request.url.path],
+        )
+
+    backend = HttpStoreBackend(
+        "http://store.invalid", token_file=None, label=caller, transport=httpx.MockTransport(handle)
+    )
+    if caller == "book":
+        book = QuipuSkillStore(backend)
+
+        def write():
+            return book.save("kept", "original content", CODE)
+    else:
+        library = SkillLibrary(lambda _: FakeBackend(), backend)
+        library.start_game("g", ["alpha"])
+        library.book("alpha").save("kept", "original content", CODE)
+        library.close_game("g")
+
+        def write():
+            return library.publish_at_game_end("alpha", "g")
+
+    for _ in range(2):
+        with pytest.raises(WriteOutcomeUnknown) as unknown:
+            write()
+        write_id, turtle = backend.held_write
+        report = json.loads(str(unknown.value))
+        assert report == {
+            "store": caller,
+            "content_hash": hashlib.sha256(turtle.encode()).hexdigest(),
+            "write_id": write_id,
+            "status": "held for reconcile",
+        }
+    rows = [
+        json.loads(r.message) for r in caplog.records if r.name == "neural_amplifier.skill_quipu"
+    ]
+    assert rows == [report, report]
+    assert calls.count("/knot") == 1
+    assert calls.count("/knot/status") == 1

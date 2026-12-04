@@ -27,11 +27,13 @@ Errors name the store by its registry label, never by URL, and never include a c
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
 import secrets
 import stat
+import threading
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -47,10 +49,12 @@ from .skill_quipu import (
     SkillLibrary,
     SkillWriteRefused,
     Triple,
+    _parse_turtle,
 )
 from .skill_shapes import SHAPES_PATH, shapes_bytes
 
 __all__ = [
+    "COMMITTED_TX_UNKNOWN",
     "HttpStoreBackend",
     "StoreCredentialRefused",
     "StoreRegistry",
@@ -59,6 +63,10 @@ __all__ = [
     "WriteOutcomeUnknown",
     "http_library",
 ]
+
+# Fact read-back proves commitment but cannot recover the original transaction id.
+COMMITTED_TX_UNKNOWN = 0
+_log = logging.getLogger(__name__)
 
 
 class StoreCredentialRefused(PermissionError):
@@ -72,8 +80,14 @@ class WriteNotStarted(RuntimeError):
 class WriteOutcomeUnknown(RuntimeError):
     """The write's outcome could not be read back. Do not resend it; :meth:`reconcile` it."""
 
-    def __init__(self, label: str, write_id: str, state: str) -> None:
-        super().__init__(f"{label}: write outcome {state}; reconcile write {write_id} first")
+    def __init__(self, label: str, write_id: str, state: str, turtle: str) -> None:
+        self.report = {
+            "store": label,
+            "content_hash": hashlib.sha256(turtle.encode("utf-8")).hexdigest(),
+            "write_id": write_id,
+            "status": "held for reconcile",
+        }
+        super().__init__(json.dumps(self.report, sort_keys=True))
         self.write_id = write_id
         self.state = state
 
@@ -128,6 +142,8 @@ class HttpStoreBackend:
         self._token_file = token_file
         self.label = label
         self.read_only = read_only
+        self._write_lock = threading.RLock()
+        self._held: tuple[str, str, WriteOutcomeUnknown] | None = None
 
     def __repr__(self) -> str:  # never the URL or the credential
         return f"HttpStoreBackend({self.label!r}, read_only={self.read_only})"
@@ -182,6 +198,19 @@ class HttpStoreBackend:
             raise SkillWriteRefused(_violations(self.label, "validate", body))
 
     def knot(self, turtle: str) -> int:
+        with self._write_lock:
+            if self._held is not None:
+                raise self._held[2]
+            try:
+                return self._knot_once(turtle)
+            except WriteOutcomeUnknown as exc:
+                self._held = (exc.write_id, turtle, exc)
+                _log.warning(
+                    "%s: holding uncertain write %s for reconcile", self.label, exc.write_id
+                )
+                raise
+
+    def _knot_once(self, turtle: str) -> int:
         if self.read_only:
             raise CommonsReadOnly(f"{self.label} is read-only here")
         request = {"turtle": turtle, "shapes": self._shapes}
@@ -243,13 +272,72 @@ class HttpStoreBackend:
     def reconcile(self, write_id: str, turtle: str) -> int | None:
         """Read back an earlier write: its transaction, ``None`` if it never started.
 
-        Raises :class:`WriteOutcomeUnknown` while the server cannot say. The request body must
-        be the one originally sent, so the server can match it to the write id.
+        An unknown receipt is checked against every original fact at head. A complete match
+        returns :data:`COMMITTED_TX_UNKNOWN`; absence is still unknown, never permission to
+        resend. The body must be the one originally sent. Reload a book at head after settling.
+        """
+        with self._write_lock:
+            if self._held is not None and (write_id, turtle) != self._held[:2]:
+                raise ValueError(f"{self.label}: reconcile must match the held write")
+            try:
+                result = self._settle(write_id, {"turtle": turtle, "shapes": self._shapes})
+            except WriteNotStarted:
+                result = None
+            except WriteOutcomeUnknown as exc:
+                self._held = (write_id, turtle, exc)
+                if exc.state != "unknown" or not self._facts_present(turtle):
+                    raise
+                result = COMMITTED_TX_UNKNOWN
+                _log.info(
+                    "%s: write %s committed by fact read-back; transaction unknown",
+                    self.label,
+                    write_id,
+                )
+            self._held = None
+            return result
+
+    @property
+    def held_write(self) -> tuple[str, str] | None:
+        """Original id and Turtle for operator reconciliation; never resend this write.
+
+        This is process-local. Retain it privately before restarting the orchestrator.
+        """
+        with self._write_lock:
+            return self._held[:2] if self._held is not None else None
+
+    def _facts_present(self, turtle: str) -> bool:
+        """Prove every original fact at head, including exact version/hash and state.
+
+        A version alone cannot prove a later state update or publication committed.
+        Absence, truncation or an unreadable response cannot prove non-commitment.
         """
         try:
-            return self._settle(write_id, {"turtle": turtle, "shapes": self._shapes})
-        except WriteNotStarted:
-            return None
+            facts = _parse_turtle(turtle)
+            if not facts:
+                return False
+            lines = []
+            datatypes = {"int": "integer", "dec": "decimal", "bool": "boolean"}
+            for s, p, value, kind in facts:
+                obj = f"<{value}>" if kind == "iri" else json.dumps(value)
+                if kind in datatypes:
+                    obj += f"^^<http://www.w3.org/2001/XMLSchema#{datatypes[kind]}>"
+                lines.append(f"<{s}> <{p}> {obj} .")
+            body = self._body(
+                self._send(
+                    "POST",
+                    "/query",
+                    json={
+                        "query": "ASK { " + " ".join(lines) + " }",
+                        "verbose": True,
+                    },
+                ),
+                "fact read-back",
+            )
+            return body.get("result") is True and not body.get("truncated")
+        except StoreCredentialRefused:
+            raise
+        except (ConnectionError, RuntimeError, ValueError):
+            return False
 
     def _settle(self, write_id: str, request: dict[str, Any]) -> int:
         try:
@@ -258,7 +346,9 @@ class HttpStoreBackend:
             )
             body = self._body(response, "knot status")
         except (ConnectionError, RuntimeError):
-            raise WriteOutcomeUnknown(self.label, write_id, "unreadable") from None
+            raise WriteOutcomeUnknown(
+                self.label, write_id, "unreadable", request["turtle"]
+            ) from None
         state = str(body.get("state") or "unknown")
         receipt = body.get("receipt") or {}
         if state in ("finished", "committed") and isinstance(receipt, dict):
@@ -269,7 +359,7 @@ class HttpStoreBackend:
                 return int(tx)
         if state == "not_started":
             raise WriteNotStarted(f"{self.label}: the write never started")
-        raise WriteOutcomeUnknown(self.label, write_id, state)
+        raise WriteOutcomeUnknown(self.label, write_id, state, request["turtle"])
 
 
 # --- the registry the orchestrator holds ---------------------------------------------------------

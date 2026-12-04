@@ -8,8 +8,10 @@ its own book plus the pinned commons and never another seat's book. Unseated run
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -18,6 +20,7 @@ from neural_amplifier.config import Seat
 from neural_amplifier.contract import Action, WorldView
 from neural_amplifier.seats import SEAT_HEADER, SeatRouter
 from neural_amplifier.service import create_app
+from neural_amplifier.skill_http import HttpStoreBackend
 from neural_amplifier.skill_quipu import FakeBackend, SeatSkills, SkillLibrary
 from neural_amplifier.skills import SkillBrain, SkillStore
 
@@ -224,3 +227,39 @@ def test_configured_registry_refuses_startup_without_leaks(
     assert str(tmp_path) not in message
     assert "private-seat" not in message and "private-commons" not in message
     assert "FAKE_private" not in message
+
+
+def test_game_end_surfaces_held_publication(seated) -> None:
+    app, client, library, router, _, _ = seated
+    router.drivers[3].store.save("grow", DESC, CODE)
+    writes = []
+
+    def handle(request):
+        if request.url.path == "/knot":
+            writes.append(request)
+            raise httpx.ReadError("answer lost")
+        return httpx.Response(
+            200,
+            json={
+                "/query": {"rows": []},
+                "/knot/status": {"state": "unknown"},
+            }[request.url.path],
+        )
+
+    library._commons = HttpStoreBackend(
+        "http://commons.invalid",
+        token_file=None,
+        label="commons",
+        transport=httpx.MockTransport(handle),
+    )
+    result = client.post("/game/end")
+    assert result.status_code == 200
+    reports = [json.loads(error) for error in result.json()["failed"].values()]
+    assert len(reports) == 2
+    assert reports[0] == reports[1]
+    assert reports[0]["store"] == "commons"
+    assert reports[0]["status"] == "held for reconcile"
+    assert len(reports[0]["content_hash"]) == 64
+    assert reports[0]["write_id"]
+    assert client.post("/game/end").status_code == 409
+    assert len(writes) == 1
