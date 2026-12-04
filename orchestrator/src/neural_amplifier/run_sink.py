@@ -1,6 +1,6 @@
 """Verified, opt-in cold storage for quiescent run directories.
 
-Off the decision path: an S3 failure keeps the local source intact. The manifest
+Off the decision path: a storage failure keeps the local source intact. The manifest
 addresses an immutable snapshot; ETags and user-supplied metadata are not proof.
 """
 
@@ -10,14 +10,16 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import stat
+import tempfile
 import time
 from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 LOCK = ".na-run.lock"
 RECEIPT = "run-offload.json"
@@ -100,6 +102,51 @@ def _client() -> Any:
     )
 
 
+class _FileClient:
+    """Filesystem implementation of the upload/read-back operations used below."""
+
+    def __init__(self, base: Path) -> None:
+        self.base = base
+
+    def _path(self, key: str) -> Path:
+        path = self.base
+        for part in Path(key).parts:
+            path = path / part
+            if path.is_symlink():
+                raise OffloadError(f"symlink in archive destination: {path}")
+        return path
+
+    def _write(self, key: str, stream: Any) -> None:
+        path = self._path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix=".upload-", dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as output:
+                shutil.copyfileobj(stream, output)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, path)
+            directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+
+    def upload_file(self, filename: str, bucket: str, key: str) -> None:
+        with open(filename, "rb") as stream:
+            self._write(key, stream)
+
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> None:
+        import io
+
+        self._write(Key, io.BytesIO(Body))
+
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+        return {"Body": self._path(Key).open("rb")}
+
+
 def offload(
     root: Path,
     sink: str | None = None,
@@ -108,7 +155,7 @@ def offload(
     dry_run: bool = False,
     client: Any = None,
 ) -> dict[str, Any]:
-    """Upload, read back every byte, then prune a stopped run. Age is in days.
+    """Copy, read back every byte, then prune a stopped run. Age is in days.
 
     Existing callers that don't set NA_RUN_SINK do nothing, including no mkdir.
     Callers must stop all external writers first; the lock coordinates our own
@@ -118,8 +165,16 @@ def offload(
     if not sink:
         return {"status": "disabled"}
     url = urlsplit(sink)
-    if url.scheme != "s3" or not url.netloc or url.query or url.fragment or url.username:
-        raise OffloadError("NA_RUN_SINK must be s3://bucket/prefix")
+    target = None
+    if url.scheme == "file" and not url.netloc and not url.query and not url.fragment:
+        target = Path(unquote(url.path))
+        if not target.is_absolute():
+            raise OffloadError("file:// target must be an absolute path")
+        target = target.resolve()
+        if target.is_relative_to(root.resolve()):
+            raise OffloadError("file:// target must be outside the run root")
+    elif url.scheme != "s3" or not url.netloc or url.query or url.fragment or url.username:
+        raise OffloadError("NA_RUN_SINK must be s3://bucket/prefix or file:///<absolute-path>")
     if not math.isfinite(older_than) or older_than < 0:
         raise OffloadError("older-than must be finite nonnegative days")
     with run_lock(root):
@@ -131,7 +186,7 @@ def offload(
         if any(p.stat().st_mtime > time.time() - older_than * 86400 for p in files):
             return {"status": "too-recent", "run": root.name}
         keep = _keep(files)
-        # Seat credentials remain local and never enter the bucket.
+        # Seat credentials remain local and never enter the archive.
         archive = [p for p in files if p.name != "token"]
         entries = []
         signatures = {}
@@ -145,17 +200,31 @@ def offload(
             )
         manifest = json.dumps({"version": 1, "files": entries}, sort_keys=True).encode()
         digest = hashlib.sha256(manifest).hexdigest()
-        prefix = "/".join(filter(None, [url.path.strip("/"), root.name, digest]))
+        prefix = "/".join(
+            filter(None, [url.path.strip("/") if target is None else "", root.name, digest])
+        )
+        if target is not None:
+            destination = (target / prefix).resolve()
+            if destination.is_relative_to(root.resolve()):
+                raise OffloadError("file:// archive must be outside the run root")
         report = {
             "status": "dry-run" if dry_run else "verified",
-            "manifest": f"s3://{url.netloc}/{prefix}/manifest.json",
+            "manifest": (
+                (target / prefix / "manifest.json").as_uri()
+                if target is not None
+                else f"s3://{url.netloc}/{prefix}/manifest.json"
+            ),
             "sha256": digest,
             "files": len(entries),
             "remove_bytes": sum(p.stat().st_size for p in archive if p not in keep),
         }
         if dry_run:
             return report
-        s3 = client if client is not None else _client()
+        s3 = (
+            _FileClient(target)
+            if target is not None
+            else (client if client is not None else _client())
+        )
         for path, entry in zip(archive, entries, strict=True):
             key = f"{prefix}/files/{entry['path']}"
             s3.upload_file(str(path), url.netloc, key)
