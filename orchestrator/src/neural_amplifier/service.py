@@ -22,7 +22,7 @@ from pydantic import ValidationError
 
 from .agent_brain import AgentBrain
 from .brain import Brain, ClaudeBrain, ScriptedBrain
-from .config import Config
+from .config import Config, ConfigError
 from .config import load as load_config
 from .contract import Choice, Directive, Orders, WorldView
 from .coverage import report
@@ -51,6 +51,7 @@ from .practice_skill import PracticeBrain, PracticeSkillStore
 from .queued import Comparator, Predicate, QueuedAnswer, QueueError, QueueStore
 from .replay import WorldViewStore
 from .seats import SEAT_HEADER, SeatRouter, SeatTokens, seat_entities
+from .skill_http import StoreRegistry, http_library
 from .skill_quipu import FakeBackend, SeatSkills, SkillBackend, SkillLibrary, SkillWriteRefused
 from .skills import SkillBrain
 from .spend import SpendLedger, resume_game_id
@@ -520,6 +521,11 @@ def create_app(
     # Read once, here. A malformed na.toml should refuse to start the service rather than
     # failing one turn at a time in a running game.
     config = load_config()
+    store_registry = (
+        StoreRegistry.load(Path(config.run.skill_registry)) if config.run.skill_registry else None
+    )
+    if store_registry is not None and skills is not None:
+        raise ConfigError("skill registry: cannot also supply an explicit library")
     from .jev import from_env
 
     resolved_log = log
@@ -721,6 +727,13 @@ def create_app(
     seat_identity: dict[int, str] = {}
     if router is not None:
         principals = [seat.principal for seat in router.seats.values()]
+        if store_registry is not None:
+            if len(set(principals)) != len(principals) or any("#" in p for p in principals):
+                raise ConfigError(
+                    "skill registry: one seat per principal is required; aliases refused"
+                )
+            if any(p not in store_registry.identities for p in principals):
+                raise ConfigError("skill registry: no store is registered for a seated principal")
         for fid, seat in router.seats.items():
             shared = principals.count(seat.principal) > 1
             seat_identity[fid] = f"{seat.principal}#{fid}" if shared else seat.principal
@@ -731,8 +744,8 @@ def create_app(
         return ledgers.ledger(identity) if identity is not None else None
 
     # The skill library (§3.2.1, §5.5; aegis-gqi0 slice 3): one book per seat IDENTITY, keyed
-    # exactly as the ledgers are, and one shared commons. In memory unless the caller passes a
-    # library over real stores (real databases are aegis-dr3).
+    # exactly as the ledgers are, and one shared commons. The operator registry selects HTTP
+    # stores; absent that setting or an injected library, books remain in memory.
     #
     # Game boundaries. START: here, when a seated app is built, since one app serves one game
     # (``orchestrator.game_id``); the commons is pinned to its head now, so nothing published
@@ -743,6 +756,8 @@ def create_app(
     skill_library = (
         skills
         if skills is not None
+        else http_library(store_registry)
+        if store_registry is not None
         else SkillLibrary(lambda _identity: FakeBackend(), FakeBackend())
     )
     app.state.skills = skill_library

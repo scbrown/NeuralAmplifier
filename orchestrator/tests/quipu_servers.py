@@ -54,7 +54,7 @@ def start(root: Path, *, bearer_reads: bool = True) -> Server:
     print(f"bearer_reads={bearer_reads}")
     root.mkdir(parents=True, exist_ok=True)
     port = _free_port()
-    token = secrets.token_hex(24)
+    token = "FAKE_" + secrets.token_hex(24)
     token_file = root / "token"
     token_file.write_text(token + "\n")
     token_file.chmod(0o600)

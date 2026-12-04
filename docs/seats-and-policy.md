@@ -214,6 +214,34 @@ store's URL and bearer file, plus the commons, whose bearer belongs to the promo
 identity the file does not name is refused; there is no fallback to a local store. Bearer files
 must not be group- or other-readable, and every store needs its own URL and credential.
 
+Set `NA_SKILL_REGISTRY` or `[run] skill_registry` to a private JSON registry file.
+Environment overrides the configuration file. Only the orchestrator reads this file;
+keep it out of seat workspaces. For example (replace the illustrative endpoints and files):
+
+```json
+{
+  "seats": {
+    "player-one": {"url": "https://seat-one.example", "token_file": "/private/seat-one.token"},
+    "player-two": {"url": "https://seat-two.example", "token_file": "/private/seat-two.token"}
+  },
+  "commons": {"url": "https://commons.example", "token_file": "/private/commons.token"}
+}
+```
+
+Create each nonempty token file with mode `0600`. Every store needs a distinct endpoint and
+credential file. Use one seat per principal: duplicate principals and `principal#faction`
+aliases are refused for HTTP books. Every seated principal must appear in the registry.
+An unreadable or invalid configured registry refuses startup with a named, redacted reason;
+it never silently selects memory stores. With no registry setting, the existing in-memory
+library remains the default.
+
+The commons read is pinned to the commons server's current transaction at game start.
+Later publications appear only in later games. Each seat can write its own book and read
+the pinned commons. The operator's `POST /game/end` closes the game and publishes through
+the commons entry's credential; a seat token cannot invoke that operation. Keep the same
+principal and store across games to retain its book. Endpoints, registry paths and store
+credentials are excluded from seat responses and HTTP request logs.
+
 The disposable HTTP tests report the server version and git SHA, the owner's head and pinned
 transaction IDs, and compare owner writes and read-back with bearer reads disabled and enabled.
 Run pytest with `-s` to retain those evidence lines; the anonymous and cross-seat leak probes
@@ -226,7 +254,7 @@ shape refusal is a refusal even when the server reports it with HTTP 200 (`confo
 a read the server truncated is refused rather than taken for the whole book. Errors name the
 store by its registry label, never by URL or credential.
 
-`tests/test_skill_http.py` starts two seat stores and a commons on loopback servers. It shows
+`tests/test_skill_http.py` starts three seat stores and a commons on loopback servers. It shows
 each seat reading and writing its own book, the book surviving into a later game, a seat's
 bearer refused on a sibling's store and on the commons in both directions, anonymous writes
 refused, and the commons written only by publication. Its **leak probe** asserts that a seat

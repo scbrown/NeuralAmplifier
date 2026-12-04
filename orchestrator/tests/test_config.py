@@ -107,3 +107,15 @@ def test_the_shipped_config_loads() -> None:
     assert cfg.source is not None and cfg.source.name == "na.toml"
     assert cfg.surfaces.allows("base.production") is True
     assert cfg.surfaces.allows("base.abandon") is False
+
+
+def test_skill_registry_precedence_and_private_repr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = write(tmp_path, '[run]\nskill_registry = "private-file"\n')
+    monkeypatch.delenv("NA_SKILL_REGISTRY", raising=False)
+    assert load(path).run.skill_registry == "private-file"
+    monkeypatch.setenv("NA_SKILL_REGISTRY", "private-env")
+    cfg = load(path)
+    assert cfg.run.skill_registry == "private-env"
+    assert "private-env" not in repr(cfg)

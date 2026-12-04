@@ -144,6 +144,8 @@ class Run:
     #: ``[run] game_id``. Unset, a restarted service continues the ``game_id`` of the newest
     #: record in its decision log, and only a fresh log mints a new one.
     game_id: str | None = None
+    #: Orchestrator-only HTTP skill-store registry; never included in seat views.
+    skill_registry: str | None = field(default=None, repr=False)
 
 
 #: Faction ids a seat can name. 0 is the native-life "faction" and never a player.
@@ -314,6 +316,7 @@ def load(path: Path | None = None) -> Config:
             run_dir=_text(env("NA_RUN_DIR"), run.get("run_dir"), None),
             budget_usd=_usd(env("NA_BUDGET_USD"), run.get("budget_usd")),
             game_id=_text(env("NA_GAME_ID"), run.get("game_id"), None),
+            skill_registry=_text(env("NA_SKILL_REGISTRY"), run.get("skill_registry"), None),
         ),
         surfaces=parse_surfaces(_table(data, "surfaces"), data.get("surface_default"), source),
         seats=parse_seats(_table(data, "seats")),
