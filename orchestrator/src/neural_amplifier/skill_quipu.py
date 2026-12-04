@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -81,6 +82,17 @@ class SkillWriteRefused(RuntimeError):
 
 class CommonsReadOnly(PermissionError):
     """A write was attempted on the commons, or on any read-only view of a store."""
+
+
+def _write_with_hold_report(backend: SkillBackend, doc: str) -> int:
+    # HTTP depends on this module for the backend protocol; import its exception at call time.
+    from .skill_http import WriteOutcomeUnknown
+
+    try:
+        return backend.knot(doc)
+    except WriteOutcomeUnknown as exc:
+        logging.getLogger(__name__).warning("%s", exc)
+        raise
 
 
 # --- backends -----------------------------------------------------------------------------------
@@ -770,7 +782,7 @@ class QuipuSkillStore(SkillStore):
         """One write. On any failure, re-read the store's last ``na:tx``: the write may have
         committed before the error, and the next state must not reuse its ordinal."""
         try:
-            self.backend.knot(doc)
+            _write_with_hold_report(self.backend, doc)
         except Exception:
             # The original error is the one to report, whatever the re-read does.
             with contextlib.suppress(Exception):
@@ -1075,7 +1087,7 @@ class SkillLibrary:
                 states.append(state)
                 fresh.append(skill)
             parts.append(_publication_turtle(seat, game, tx, states))
-            self._commons.knot("".join(parts))
+            _write_with_hold_report(self._commons, "".join(parts))
             g.published.add(seat)
             return fresh
 

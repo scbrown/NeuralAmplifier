@@ -266,7 +266,11 @@ write and returns `None` from reconciliation.
 
 While an outcome is unknown, the backend holds further writes, including repeated seat-book
 saves and later game-end publications. The caller receives `WriteOutcomeUnknown`, the backend
-logs the hold, and game-end publication includes the error in its `failed` response. The
+logs the hold, and game-end publication includes the error in its `failed` response. Both
+caller write boundaries log one structured JSON line with `store`, `content_hash`, `write_id`
+and `status: "held for reconcile"`. The hash is SHA-256 of the exact original Turtle batch
+(including states and publication links), rather than the hash of a single skill in that batch.
+Repeated calls report the original held batch and write ID, even if offered different content. The
 operator can retrieve the original `(write_id, turtle)` from `backend.held_write` and pass it
 to `reconcile`; this operation only reads. Retain these bytes privately before restarting the
 orchestrator: the hold is process-local and is not a durable write queue. Never reconstruct

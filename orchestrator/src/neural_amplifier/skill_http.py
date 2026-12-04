@@ -27,6 +27,7 @@ Errors name the store by its registry label, never by URL, and never include a c
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -79,8 +80,14 @@ class WriteNotStarted(RuntimeError):
 class WriteOutcomeUnknown(RuntimeError):
     """The write's outcome could not be read back. Do not resend it; :meth:`reconcile` it."""
 
-    def __init__(self, label: str, write_id: str, state: str) -> None:
-        super().__init__(f"{label}: write outcome {state}; reconcile write {write_id} first")
+    def __init__(self, label: str, write_id: str, state: str, turtle: str) -> None:
+        self.report = {
+            "store": label,
+            "content_hash": hashlib.sha256(turtle.encode("utf-8")).hexdigest(),
+            "write_id": write_id,
+            "status": "held for reconcile",
+        }
+        super().__init__(json.dumps(self.report, sort_keys=True))
         self.write_id = write_id
         self.state = state
 
@@ -339,7 +346,9 @@ class HttpStoreBackend:
             )
             body = self._body(response, "knot status")
         except (ConnectionError, RuntimeError):
-            raise WriteOutcomeUnknown(self.label, write_id, "unreadable") from None
+            raise WriteOutcomeUnknown(
+                self.label, write_id, "unreadable", request["turtle"]
+            ) from None
         state = str(body.get("state") or "unknown")
         receipt = body.get("receipt") or {}
         if state in ("finished", "committed") and isinstance(receipt, dict):
@@ -350,7 +359,7 @@ class HttpStoreBackend:
                 return int(tx)
         if state == "not_started":
             raise WriteNotStarted(f"{self.label}: the write never started")
-        raise WriteOutcomeUnknown(self.label, write_id, state)
+        raise WriteOutcomeUnknown(self.label, write_id, state, request["turtle"])
 
 
 # --- the registry the orchestrator holds ---------------------------------------------------------

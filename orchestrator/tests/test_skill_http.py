@@ -7,6 +7,7 @@ this file covers what only several servers, or a misbehaving one, can show.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from collections.abc import Callable, Iterator
@@ -683,3 +684,57 @@ def test_store_request_log_filter_leaves_other_http_clients_unchanged(
     with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client:
         client.get("http://unrelated.example/health")
     assert "http://unrelated.example/health" in caplog.text
+
+
+@pytest.mark.parametrize("caller", ["book", "publication"])
+def test_callers_report_and_hold_original_unknown_batch(caller, caplog) -> None:
+    calls = []
+
+    def handle(request):
+        calls.append(request.url.path)
+        if request.url.path == "/knot":
+            raise httpx.ReadError("answer lost")
+        return httpx.Response(
+            200,
+            json={
+                "/query": {"rows": []},
+                "/watermark": {"watermark_tx": 0},
+                "/validate": {"conforms": True},
+                "/knot/status": {"state": "unknown"},
+            }[request.url.path],
+        )
+
+    backend = HttpStoreBackend(
+        "http://store.invalid", token_file=None, label=caller, transport=httpx.MockTransport(handle)
+    )
+    if caller == "book":
+        book = QuipuSkillStore(backend)
+
+        def write():
+            return book.save("kept", "original content", CODE)
+    else:
+        library = SkillLibrary(lambda _: FakeBackend(), backend)
+        library.start_game("g", ["alpha"])
+        library.book("alpha").save("kept", "original content", CODE)
+        library.close_game("g")
+
+        def write():
+            return library.publish_at_game_end("alpha", "g")
+
+    for _ in range(2):
+        with pytest.raises(WriteOutcomeUnknown) as unknown:
+            write()
+        write_id, turtle = backend.held_write
+        report = json.loads(str(unknown.value))
+        assert report == {
+            "store": caller,
+            "content_hash": hashlib.sha256(turtle.encode()).hexdigest(),
+            "write_id": write_id,
+            "status": "held for reconcile",
+        }
+    rows = [
+        json.loads(r.message) for r in caplog.records if r.name == "neural_amplifier.skill_quipu"
+    ]
+    assert rows == [report, report]
+    assert calls.count("/knot") == 1
+    assert calls.count("/knot/status") == 1
