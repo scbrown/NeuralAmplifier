@@ -629,3 +629,60 @@ work, they run in existing CI, and they are the cheapest high-value work availab
 6. **Determinism scope.** Model output is not deterministic even at temperature 0. Determinism
    diffing therefore applies to *scripted/fake-Claude* runs; real-model runs need a weaker
    assertion (same surfaces fired, same legality) rather than identical decisions.
+
+## Cold run storage
+
+Run artifacts can be offloaded to S3-compatible storage after the service stops. Install the
+optional `storage` extra, set `NA_RUN_SINK=s3://your-bucket/runs`, and give the service a dedicated
+`NA_RUN_DIR` containing that run's outputs. With the sink unset, artifacts stay local as before.
+The `neural-amplifier serve` shutdown hook runs after the service has stopped writing, outside
+the decision path. `NA_RUN_DIR` identifies the run; it does not redirect existing output
+settings. Set `NA_DECISION_LOG` to a `decisions.jsonl` inside it and `NA_WORLD_VIEW_STORE` to
+its `worldviews` directory, and configure driver outputs there as well. This hook is enabled by
+an explicit `NA_RUN_DIR` environment variable; file-only run configuration does not enable it.
+Stop external game/driver writers before stopping the service; do not reuse
+an offloaded run directory for another game. The service holds a nonblocking advisory lock for
+its writing lifetime, which also prevents concurrent offload commands.
+
+The sink uses the standard AWS credential chain (environment, shared profile, or workload
+credentials), `AWS_DEFAULT_REGION`, and `AWS_ENDPOINT_URL_S3` (or `AWS_ENDPOINT_URL`) for a
+custom endpoint. Provision a private bucket separately with scoped object read/write access.
+Credentials and deployment addresses belong in the service environment, never in this repo.
+No bucket creation or public ACL changes happen during offload.
+
+For existing stopped runs, pass either one run directory or a directory containing runs:
+
+```bash
+just --command uv run --directory orchestrator --extra storage neural-amplifier runs offload /path/to/runs --older-than 14 --dry-run
+just --command uv run --directory orchestrator --extra storage neural-amplifier runs offload /path/to/runs --older-than 14
+```
+
+Age is measured from the newest file in each run, in days. The default is 14; use `0` for a
+known stopped run regardless of age. Dry run hashes the inventory and reports the destination
+and removable bytes without connecting to S3, uploading, or deleting artifacts. A small lock
+file may be created. Active locks, symlinks, special files and directories without a
+`decisions.jsonl` recording are refused. External writers must be stopped even for legacy runs
+which did not acquire the service lock.
+
+Each run is stored under `<prefix>/<run-name>/<manifest-sha256>/`, with individual objects in
+`files/` and a `manifest.json` listing every archived relative path, byte size and SHA-256.
+Every uploaded object and the manifest are downloaded and hashed before any local data is
+removed. ETags and object metadata are not treated as verification. Local inventory and content
+are checked again before pruning; a changed source or failed verification retains local data
+and produces a nonzero command exit. Uploads left by a failed attempt are safe to retry.
+
+Local retention includes every `decisions.jsonl`, JSON files with `plan` or `state` in their
+names, and world views referenced by the last 100 records of each decision log. Seat `token`
+files stay local and are never uploaded. The dashboard can still display those recent inputs;
+older decision inputs and bulky logs/snapshots are available in the archive. Decision logs
+remain complete, so local size also depends on their volume. Other secrets must be kept outside
+the artifact directory.
+
+A durable `run-offload.json` pointer records the manifest URI and hash before pruning starts.
+Already offloaded directories are skipped on subsequent invocations. If pruning is interrupted,
+the pointer still identifies the full archive; remaining local files are conservatively kept.
+To retrieve an old input, download its `files/<relative-path>` object from the manifest's prefix
+and check its size and SHA-256 against the manifest. Restoring the original relative paths
+restores the complete replay inputs. Roll back by unsetting `NA_RUN_SINK`; archived objects
+remain readable, and future runs keep their artifacts locally. A hard-killed service cannot
+run its shutdown hook; use the offload command after confirming its writers have stopped.

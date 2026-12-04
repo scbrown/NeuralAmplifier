@@ -55,6 +55,14 @@ The first thing we build (roadmap S1), and where most tests live — **no game r
   across turns, and degrades to the safe fallback on timeout/error/budget.
 - Because the orchestrator is engine-agnostic, these tests cover **both** adapters at once.
 
+### Run storage tests
+
+`just --command uv run --directory orchestrator pytest tests/test_run_sink.py` exercises the
+optional S3 sink against moto, without a network service or credentials. The dev dependency
+group includes moto and S3 type stubs; production needs the `storage` extra only when offload
+is enabled. Tests cover read-back corruption, upload failure, source mutation, active locks,
+age selection, retained dashboard inputs and service shutdown ordering.
+
 ## 2. GLSMAC adapter — headless logic tests, no Xvfb
 
 The key finding: **GLSMAC runs `.gls.js` fully headless** via `--gse-tests` /

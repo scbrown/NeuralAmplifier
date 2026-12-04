@@ -546,3 +546,10 @@ and separate. See [adapters/glsmac/README.md](adapters/glsmac/README.md).
 The tracked tracker JSONL files are retained reference data. The required quality
 gate does not regenerate them through the retired tracker or require a local
 tracker database. Keep those snapshots unchanged during release preparation.
+
+Finished run outputs can use an optional S3-compatible cold tier: install the orchestrator's
+`storage` extra and set `NA_RUN_SINK` plus a dedicated `NA_RUN_DIR`. The service offloads after
+shutdown, verifies remote bytes before pruning, and keeps recent dashboard inputs local.
+Existing runs can use `neural-amplifier runs offload --older-than 14 --dry-run` (pass a run or
+runs directory). See [cold run storage](docs/observability.md#cold-run-storage) for configuration,
+verification, retention and recovery. Leaving the sink unset preserves local storage.
