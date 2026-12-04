@@ -254,6 +254,27 @@ shape refusal is a refusal even when the server reports it with HTTP 200 (`confo
 a read the server truncated is refused rather than taken for the whole book. Errors name the
 store by its registry label, never by URL or credential.
 
+The completion registry is process-local: a server restart or receipt eviction can return
+`state: unknown` after a committed write. `HttpStoreBackend.reconcile(write_id, turtle)` then
+reads the original facts at the current head. It requires every fact, including the exact
+version IRI and `na:contentHash`, state, trials and publication links. A matching version alone
+does not prove a later update committed. A complete match returns `COMMITTED_TX_UNKNOWN` (`0`),
+meaning committed with the original transaction ID unavailable, and logs the fact-based
+resolution. Do not use that sentinel to pin a read: reload the book at head. An absent,
+truncated or failed fact read leaves the outcome unknown; only `not_started` authorizes a new
+write and returns `None` from reconciliation.
+
+While an outcome is unknown, the backend holds further writes, including repeated seat-book
+saves and later game-end publications. The caller receives `WriteOutcomeUnknown`, the backend
+logs the hold, and game-end publication includes the error in its `failed` response. The
+operator can retrieve the original `(write_id, turtle)` from `backend.held_write` and pass it
+to `reconcile`; this operation only reads. Retain these bytes privately before restarting the
+orchestrator: the hold is process-local and is not a durable write queue. Never reconstruct
+an uncertain write as a new request. After resolution, reload a seat book at head before
+writing again so its index includes the committed version. The restart tests in
+`tests/test_skill_http.py` exercise both callers against real disposable servers, losing the
+answer after commit and restarting the server before reconciliation.
+
 `tests/test_skill_http.py` starts three seat stores and a commons on loopback servers. It shows
 each seat reading and writing its own book, the book surviving into a later game, a seat's
 bearer refused on a sibling's store and on the commons in both directions, anonymous writes
