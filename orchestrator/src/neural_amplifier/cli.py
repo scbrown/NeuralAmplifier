@@ -156,12 +156,62 @@ def main(argv: list[str] | None = None) -> int:
     ing.add_argument("--tier", default="canonical", help="ruleTier tag")
     ing.add_argument("--briefing", type=Path, help="also write the static briefing text here")
 
+    runs = sub.add_parser("runs", help="manage finished run artifacts")
+    run_sub = runs.add_subparsers(dest="run_command", required=True)
+    off_parser = run_sub.add_parser(
+        "offload", help="verify S3 copies before pruning local artifacts"
+    )
+    off_parser.add_argument("directory", type=Path, help="one stopped run, or a directory of runs")
+    off_parser.add_argument("--older-than", type=float, default=14, metavar="DAYS")
+    off_parser.add_argument("--dry-run", action="store_true")
+
     args = parser.parse_args(argv)
+
+    if args.command == "runs":
+        from .run_sink import offload
+
+        try:
+            root = args.directory
+            if not root.is_dir() or root.is_symlink():
+                raise ValueError(f"not a real directory: {root}")
+            single = (root / "decisions.jsonl").exists() or (
+                root / "orch" / "decisions.jsonl"
+            ).exists()
+            single = single or any(root.glob("seat-*/decisions.jsonl"))
+            targets = [root] if single else sorted(p for p in root.iterdir() if p.is_dir())
+            failed = False
+            for target in targets:
+                try:
+                    offload_result = offload(
+                        target, older_than=args.older_than, dry_run=args.dry_run
+                    )
+                    print(json.dumps({"run": target.name, **offload_result}))
+                except Exception as exc:
+                    failed = True
+                    print(f"FAIL: {target.name}: {exc}", file=sys.stderr)
+            return 1 if failed else 0
+        except (OSError, ValueError) as exc:
+            print(f"FAIL: {exc}", file=sys.stderr)
+            return 2
 
     if args.command == "serve":
         import uvicorn
 
-        uvicorn.run("neural_amplifier.service:app", host=args.host, port=args.port)
+        # Offload after shutdown, never in decide() or the game HTTP path.
+        run_dir = os.environ.get("NA_RUN_DIR")
+        if run_dir:
+            from .run_sink import offload, run_lock
+
+            Path(run_dir).mkdir(parents=True, exist_ok=True)
+            with run_lock(Path(run_dir)):
+                uvicorn.run("neural_amplifier.service:app", host=args.host, port=args.port)
+            try:
+                print(json.dumps(offload(Path(run_dir))))
+            except Exception as exc:
+                print(f"run offload failed; local artifacts retained: {exc}", file=sys.stderr)
+                return 1
+        else:
+            uvicorn.run("neural_amplifier.service:app", host=args.host, port=args.port)
         return 0
 
     if args.command == "mcp":
