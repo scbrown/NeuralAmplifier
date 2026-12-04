@@ -28,10 +28,12 @@ Errors name the store by its registry label, never by URL, and never include a c
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
 import stat
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeGuard
@@ -86,6 +88,18 @@ _SELECT = (
 )
 
 
+_private_request: ContextVar[bool] = ContextVar("skill_store_request", default=False)
+
+
+class _PrivateRequestFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not _private_request.get()
+
+
+# httpx logs full request URLs at INFO. Other clients keep their normal logging.
+logging.getLogger("httpx").addFilter(_PrivateRequestFilter())
+
+
 class HttpStoreBackend:
     """A seat or commons store served by one ``quipu-server``.
 
@@ -123,18 +137,24 @@ class HttpStoreBackend:
     def _headers(self) -> dict[str, str]:
         if self._token_file is None:
             return {}
-        token = self._token_file.read_text(encoding="utf-8").strip()
+        try:
+            token = self._token_file.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            raise StoreCredentialRefused(f"{self.label}: credential file is unreadable") from None
         if not token:
             raise StoreCredentialRefused(f"{self.label}: the credential file is empty")
         return {"Authorization": f"Bearer {token}"}
 
     def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         headers = {**self._headers(), **kwargs.pop("headers", {})}
+        private = _private_request.set(True)
         try:
             return self._client.request(method, path, headers=headers, **kwargs)
         except httpx.HTTPError as exc:
             # httpx errors carry the URL; keep only the kind.
             raise ConnectionError(f"{self.label}: {path} failed ({type(exc).__name__})") from None
+        finally:
+            _private_request.reset(private)
 
     def _body(self, response: httpx.Response, verb: str) -> dict[str, Any]:
         if response.status_code in (401, 403):
@@ -167,14 +187,13 @@ class HttpStoreBackend:
         request = {"turtle": turtle, "shapes": self._shapes}
         write_id = secrets.token_hex(32)
         try:
-            response = self._client.post(
+            response = self._send(
+                "POST",
                 "/knot",
                 json=request,
                 headers={**self._headers(), "X-Quipu-Write-Id": write_id},
             )
-        except httpx.TimeoutException:
-            return self._settle(write_id, request)
-        except httpx.TransportError:
+        except ConnectionError:
             # The request may have reached the server before the connection failed.
             return self._settle(write_id, request)
         code = response.status_code
@@ -280,10 +299,17 @@ class StoreRegistry:
 
     @classmethod
     def load(cls, path: Path) -> StoreRegistry:
-        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        try:
+            raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, UnicodeError):
+            raise ValueError("store registry: file is unreadable") from None
+        except json.JSONDecodeError:
+            raise ValueError("store registry: invalid JSON") from None
         if not isinstance(raw, dict) or not isinstance(raw.get("seats"), dict):
             raise ValueError("store registry: expected an object with a 'seats' object")
-        seats = {str(k): _entry(f"seat {k}", v) for k, v in raw["seats"].items()}
+        if any("#" in k for k in raw["seats"]):
+            raise ValueError("store registry: one seat per principal is required; aliases refused")
+        seats = {str(k): _entry("seat", v) for k, v in raw["seats"].items()}
         commons = _entry("commons", raw.get("commons"))
         urls = [s.url for s in seats.values()] + [commons.url]
         files = [s.token_file for s in seats.values()] + [commons.token_file]
@@ -297,6 +323,10 @@ class StoreRegistry:
 
     def open_book(self, identity: str) -> HttpStoreBackend:
         """The identity's own store. An identity the registry does not name is refused."""
+        if "#" in identity:
+            raise PermissionError(
+                "store registry: one seat per principal is required; aliases refused"
+            )
         store = self._seats.get(identity)
         if store is None:
             raise PermissionError(f"no store is registered for seat identity {identity!r}")
@@ -326,14 +356,28 @@ def _entry(name: str, value: Any) -> _Store:
         raise ValueError(f"store registry: {name} url must be http(s)")
     if not isinstance(token, str) or not token:
         raise ValueError(f"store registry: {name} needs a token_file")
+    try:
+        parsed_url = httpx.URL(url)
+        if not parsed_url.host or parsed_url.userinfo or parsed_url.query or parsed_url.fragment:
+            raise ValueError
+    except (httpx.InvalidURL, ValueError):
+        raise ValueError(f"store registry: {name} url must be a plain http(s) endpoint") from None
     path = Path(token)
     try:
         mode = os.stat(path).st_mode
     except OSError:
         raise ValueError(f"store registry: {name} token_file is missing") from None
+    if not stat.S_ISREG(mode):
+        raise ValueError(f"store registry: {name} token_file must be a regular file")
     if mode & (stat.S_IRWXG | stat.S_IRWXO):
         raise ValueError(f"store registry: {name} token_file must not be group/other readable")
-    return _Store(url, path)
+    try:
+        token_text = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        raise ValueError(f"store registry: {name} token_file is unreadable") from None
+    if not token_text:
+        raise ValueError(f"store registry: {name} token_file is empty")
+    return _Store(str(parsed_url).rstrip("/"), path.resolve())
 
 
 def _is_tx(value: Any, *, allow_zero: bool = False) -> TypeGuard[int]:

@@ -180,3 +180,47 @@ def test_the_default_library_is_in_memory(env: None) -> None:
     assert isinstance(app.state.skills, SkillLibrary)
     assert app.state.skills.game(app.state.skill_game).seats == {"malcolm"}
     assert app.state.seat_skills == {}  # a scripted driver is no SkillBrain: nothing rebound
+
+
+@pytest.mark.parametrize(
+    "failure",
+    ["missing", "json", "token", "permissions", "duplicate", "alias", "shared", "unknown"],
+)
+def test_configured_registry_refuses_startup_without_leaks(
+    env: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    import json
+
+    path = tmp_path / "private-registry.json"
+    a, c = tmp_path / "a", tmp_path / "c"
+    for token in (a, c):
+        token.write_text("FAKE_private")
+        token.chmod(0o600)
+    raw = {
+        "seats": {"alpha": {"url": "http://private-seat.invalid", "token_file": str(a)}},
+        "commons": {"url": "http://private-commons.invalid", "token_file": str(c)},
+    }
+    if failure == "token":
+        a.unlink()
+    if failure == "permissions":
+        a.chmod(0o640)
+    if failure == "duplicate":
+        raw["commons"]["url"] = raw["seats"]["alpha"]["url"]
+    if failure == "alias":
+        raw["seats"]["alpha#1"] = raw["seats"].pop("alpha")
+    path.write_text(json.dumps(raw) if failure != "json" else '{"http://private-seat.invalid":')
+    if failure == "missing":
+        path.unlink()
+    monkeypatch.setenv("NA_SKILL_REGISTRY", str(path))
+    seats = {1: Seat(1, "unknown" if failure == "unknown" else "alpha", "scripted")}
+    if failure == "shared":
+        seats[2] = Seat(2, "alpha", "scripted")
+    with pytest.raises(ValueError, match="(?:store|skill) registry") as err:
+        create_app(brain=SeatRouter(seats))
+    message = str(err.value)
+    assert str(tmp_path) not in message
+    assert "private-seat" not in message and "private-commons" not in message
+    assert "FAKE_private" not in message

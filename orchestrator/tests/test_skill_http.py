@@ -42,7 +42,9 @@ needs_server = pytest.mark.skipif(not quipu_servers.HAVE_SERVER, reason="no quip
 def stores(tmp_path: Path) -> Iterator[dict[str, quipu_servers.Server]]:
     if not quipu_servers.HAVE_SERVER:
         pytest.skip("no quipu-server")
-    started = {name: quipu_servers.start(tmp_path / name) for name in ("alpha", "beta", "commons")}
+    started = {
+        name: quipu_servers.start(tmp_path / name) for name in ("alpha", "beta", "gamma", "commons")
+    }
     yield started
     for server in started.values():
         server.stop()
@@ -57,7 +59,10 @@ def registry(stores: dict[str, quipu_servers.Server], tmp_path: Path) -> Path:
     }
     path.write_text(
         json.dumps(
-            {"seats": {"alpha": entry("alpha"), "beta": entry("beta")}, "commons": entry("commons")}
+            {
+                "seats": {"alpha": entry("alpha"), "beta": entry("beta"), "gamma": entry("gamma")},
+                "commons": entry("commons"),
+            }
         )
     )
     return path
@@ -128,7 +133,7 @@ def test_the_commons_is_read_only_to_seats_and_written_only_by_publication(regis
 def test_an_unregistered_identity_is_refused_without_a_fallback(registry: Path) -> None:
     library = http_library(registry)
     with pytest.raises(PermissionError, match="no store is registered"):
-        library.book("gamma")
+        library.book("unregistered")
 
 
 @needs_server
@@ -403,3 +408,106 @@ def test_owner_write_and_readback_unchanged_with_bearer_reads(tmp_path: Path) ->
         finally:
             server.stop()
     assert results[0] == results[1]
+
+
+@needs_server
+def test_seated_service_http_registry_acceptance(
+    registry: Path,
+    stores: dict[str, quipu_servers.Server],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from neural_amplifier.brain import ScriptedBrain
+    from neural_amplifier.config import Seat
+    from neural_amplifier.seats import SEAT_HEADER, SeatRouter
+    from neural_amplifier.service import create_app
+    from neural_amplifier.skills import SkillBrain, SkillStore
+
+    monkeypatch.setenv("NA_SKILL_REGISTRY", str(registry))
+    monkeypatch.setenv("NA_RUN_DIR", str(tmp_path / "run"))
+    monkeypatch.setenv("NA_ALLOW_BLIND", "1")
+    caplog.set_level("DEBUG")
+
+    def app_for(game: str):
+        monkeypatch.setenv("NA_GAME_ID", game)
+        router = SeatRouter(
+            {
+                fid: Seat(fid, name, "scripted")
+                for fid, name in enumerate(("alpha", "beta", "gamma"), 1)
+            },
+            lambda _: SkillBrain(SkillStore(), ScriptedBrain(), practice=True),
+        )
+        return create_app(brain=router)
+
+    # Publish before startup so the game's pinned read exercises a nonzero server tx.
+    seed = http_library(registry)
+    seed.start_game("seed", ["gamma"])
+    seed.seat("gamma", "seed").save("before", "published before start", CODE)
+    seed.close_game("seed")
+    assert seed.publish_at_game_end("gamma", "seed")
+    app = app_for("first")
+    client = TestClient(app)
+    responses = []
+    for fid, name in enumerate(("alpha", "beta", "gamma"), 1):
+        seat = app.state.seat_skills[fid]
+        seat.save(name + "_own", "own book", CODE)
+        assert seat.get(name + "_own") is not None
+        assert "before" in {e.skill.name for e in seat.commons.entries()}
+        with pytest.raises(CommonsReadOnly):
+            seat.commons.save("forbidden", "seat cannot publish", CODE)
+        for sibling in set(stores) - {name, "commons"}:
+            assert seat.get(sibling + "_own") is None
+            with pytest.raises(StoreCredentialRefused):
+                cross(stores, sibling, name).triples()
+            with pytest.raises(StoreCredentialRefused):
+                cross(stores, sibling, name).knot(TRIPLE)
+        with pytest.raises(StoreCredentialRefused):
+            cross(stores, "commons", name).knot(TRIPLE)
+        response = client.post(
+            "/game/end", headers={SEAT_HEADER: app.state.seat_tokens.tokens[fid]}
+        )
+        assert response.status_code == 403
+        responses.append(response.text)
+
+    seed.start_game("concurrent", ["gamma"])
+    seed.seat("gamma", "concurrent").save("after", "published after start", CODE)
+    seed.close_game("concurrent")
+    assert seed.publish_at_game_end("gamma", "concurrent")
+    assert "after" not in {e.skill.name for e in app.state.skills.commons("first").entries()}
+    ended = client.post("/game/end", json={"outcome": "closed"})
+    assert ended.status_code == 200, ended.text
+    assert all(ended.json()["published"][n] for n in ("alpha", "beta", "gamma"))
+    responses.append(ended.text)
+    second = app_for("second")
+    assert second.state.seat_skills[1].get("alpha_own") is not None
+    assert "after" in {e.skill.name for e in second.state.skills.commons("second").entries()}
+    for name, server in stores.items():
+        anonymous = HttpStoreBackend(server.url, token_file=None, label=name)
+        with pytest.raises(StoreCredentialRefused):
+            anonymous.head()
+        with pytest.raises(StoreCredentialRefused):
+            anonymous.triples()
+        with pytest.raises(StoreCredentialRefused):
+            anonymous.knot(TRIPLE)
+    visible = " ".join(responses) + caplog.text
+    for server in stores.values():
+        assert server.url not in visible
+        assert server.token not in visible
+        assert str(server.token_file) not in visible
+    assert str(registry) not in visible
+
+
+def test_store_request_log_filter_leaves_other_http_clients_unchanged(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="httpx")
+    backend, _ = scripted(tmp_path, {"/watermark": [httpx.Response(200, json={"watermark_tx": 0})]})
+    assert backend.head() == 0
+    assert "seat-store.invalid" not in caplog.text
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client:
+        client.get("http://unrelated.example/health")
+    assert "http://unrelated.example/health" in caplog.text
