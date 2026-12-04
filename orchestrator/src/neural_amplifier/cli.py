@@ -199,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
 
         # Offload after shutdown, never in decide() or the game HTTP path.
         run_dir = os.environ.get("NA_RUN_DIR")
-        if run_dir:
+        if run_dir and os.environ.get("NA_RUN_SINK"):
             from .run_sink import offload, run_lock
 
             Path(run_dir).mkdir(parents=True, exist_ok=True)

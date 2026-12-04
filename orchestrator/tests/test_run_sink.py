@@ -215,3 +215,12 @@ def test_serve_failure_keeps_local_artifacts(run, s3, monkeypatch):
 def test_invalid_age_refused(run, age):
     with pytest.raises(OffloadError, match="finite nonnegative"):
         offload(run, "s3://run-artifacts", older_than=age)
+
+
+def test_serve_without_sink_preserves_existing_behavior(tmp_path, monkeypatch):
+    monkeypatch.setenv("NA_RUN_DIR", str(tmp_path / "absent"))
+    monkeypatch.delenv("NA_RUN_SINK", raising=False)
+    with patch("uvicorn.run") as serve:
+        assert main(["serve"]) == 0
+    serve.assert_called_once()
+    assert not (tmp_path / "absent").exists()
