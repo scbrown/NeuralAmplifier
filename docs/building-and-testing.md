@@ -58,7 +58,9 @@ The first thing we build (roadmap S1), and where most tests live — **no game r
 ### Run storage tests
 
 `just --command uv run --directory orchestrator pytest tests/test_run_sink.py` exercises the
-optional S3 sink against moto, without a network service or credentials. The dev dependency
+filesystem sink against temporary directories and the optional S3 sink against moto, without
+a network service or credentials. Filesystem tests also cover absolute-path validation,
+source overlap, destination symlinks, copy failures and corrupted archive read-back. The dev dependency
 group includes moto and S3 type stubs; production needs the `storage` extra only when offload
 is enabled. Tests cover read-back corruption, upload failure, source mutation, active locks,
 age selection, retained dashboard inputs and service shutdown ordering.

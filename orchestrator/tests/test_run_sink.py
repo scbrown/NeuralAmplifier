@@ -224,3 +224,100 @@ def test_serve_without_sink_preserves_existing_behavior(tmp_path, monkeypatch):
         assert main(["serve"]) == 0
     serve.assert_called_once()
     assert not (tmp_path / "absent").exists()
+
+
+def test_filesystem_verified_manifest_and_dashboard_subset(run, tmp_path):
+    from urllib.parse import unquote, urlsplit
+
+    target = tmp_path / "cold storage"
+    original = {
+        p.relative_to(run).as_posix(): p.read_bytes() for p in run.rglob("*") if p.is_file()
+    }
+    with patch("neural_amplifier.run_sink._client", side_effect=AssertionError("S3 unused")):
+        result = offload(run, target.as_uri())
+    manifest_path = Path(unquote(urlsplit(result["manifest"]).path))
+    manifest = manifest_path.read_bytes()
+    assert hashlib.sha256(manifest).hexdigest() == result["sha256"]
+    for entry in json.loads(manifest)["files"]:
+        data = (manifest_path.parent / "files" / entry["path"]).read_bytes()
+        assert data == original[entry["path"]]
+        assert (len(data), hashlib.sha256(data).hexdigest()) == (entry["size"], entry["sha256"])
+    assert not (manifest_path.parent / "files/seat-1/token").exists()
+    assert not (run / "large.log").exists()
+    assert not (run / "orch/worldviews/sha256-old.json").exists()
+    for name in [
+        "orch/decisions.jsonl",
+        "orch/worldviews/sha256-latest.json",
+        "plan.json",
+        "na-game-state.json",
+        "seat-1/token",
+    ]:
+        assert (run / name).read_bytes() == original[name]
+    assert json.loads((run / "run-offload.json").read_text())["manifest"] == result["manifest"]
+
+
+@pytest.mark.parametrize("manifest", [False, True])
+def test_filesystem_corruption_never_prunes(run, tmp_path, manifest):
+    from neural_amplifier.run_sink import _FileClient
+
+    real_get = _FileClient.get_object
+
+    def corrupt(self, **kwargs):
+        if kwargs["Key"].endswith("manifest.json") == manifest:
+            # Corrupt the stored bytes, then let the production reader read them back.
+            self._path(kwargs["Key"]).write_bytes(b"corrupt")
+        return real_get(self, **kwargs)
+
+    with (
+        patch.object(_FileClient, "get_object", corrupt),
+        pytest.raises(OffloadError, match="verification failed"),
+    ):
+        offload(run, (tmp_path / "cold").as_uri())
+    assert (run / "large.log").exists()
+    assert not (run / "run-offload.json").exists()
+
+
+@pytest.mark.parametrize("sink", ["file:relative", "file://relative/path", "file:///tmp/x?q=1"])
+def test_filesystem_invalid_uri_refused(run, sink):
+    with pytest.raises(OffloadError):
+        offload(run, sink)
+    assert (run / "large.log").exists()
+
+
+@pytest.mark.parametrize("where", ["root", "child", "parent", "alias"])
+def test_filesystem_overlapping_target_refused(run, tmp_path, where):
+    target = {"root": run, "child": run / "cold", "parent": run.parent}.get(where)
+    if where == "alias":
+        target = tmp_path / "alias"
+        target.symlink_to(run, target_is_directory=True)
+    with pytest.raises(OffloadError, match="outside the run root"):
+        offload(run, target.as_uri())
+    assert (run / "large.log").exists()
+    assert not (run / "run-offload.json").exists()
+
+
+def test_filesystem_dry_run_does_not_create_target(run, tmp_path):
+    target = tmp_path / "absent"
+    assert offload(run, target.as_uri(), dry_run=True)["status"] == "dry-run"
+    assert not target.exists()
+    assert (run / "large.log").exists()
+
+
+def test_filesystem_write_failure_keeps_source(run, tmp_path):
+    with (
+        patch("neural_amplifier.run_sink.shutil.copyfileobj", side_effect=OSError("offline")),
+        pytest.raises(OSError, match="offline"),
+    ):
+        offload(run, (tmp_path / "cold").as_uri())
+    assert (run / "large.log").exists()
+    assert not (run / "run-offload.json").exists()
+    assert not list((tmp_path / "cold").rglob(".upload-*"))
+
+
+def test_filesystem_archive_symlink_refused(run, tmp_path):
+    target = tmp_path / "cold"
+    target.mkdir()
+    (target / run.name).symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    with pytest.raises(OffloadError, match="symlink"):
+        offload(run, target.as_uri())
+    assert (run / "large.log").exists()
