@@ -12,7 +12,8 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import cast
 
@@ -516,7 +517,16 @@ def create_app(
     open_ledger: Callable[[str], SkillBackend] | None = None,
     skills: SkillLibrary | None = None,
 ) -> FastAPI:
-    app = FastAPI(title="Neural Amplifier orchestrator", version="0.1.0")
+    from .graph_stream import GraphFeeds
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            await app.state.graph_feeds.close()
+
+    app = FastAPI(title="Neural Amplifier orchestrator", version="0.1.0", lifespan=lifespan)
 
     # Read once, here. A malformed na.toml should refuse to start the service rather than
     # failing one turn at a time in a running game.
@@ -1077,6 +1087,25 @@ def create_app(
     @app.get("/dashboard", response_class=HTMLResponse)
     def dashboard_page() -> str:
         return DASHBOARD_HTML
+
+    graph_feeds = GraphFeeds(
+        store_registry,
+        {fid: seat.principal for fid, seat in router.seats.items()} if router else {},
+    )
+    app.state.graph_feeds = graph_feeds
+
+    @app.get("/dashboard/api/graph/stream")
+    def dashboard_graph_stream(
+        request: Request, token: str | None = None, limit: int | None = None
+    ) -> StreamingResponse:
+        try:
+            _, faction = _console_view(request, token)
+        except HTTPException as exc:
+            raise HTTPException(403, "the graph console needs a seat or spectator token") from exc
+        return StreamingResponse(
+            graph_feeds.stream(faction, limit), media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.get("/dashboard/api/events")
     def dashboard_events(
