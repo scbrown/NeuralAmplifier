@@ -1103,7 +1103,8 @@ def create_app(
         except HTTPException as exc:
             raise HTTPException(403, "the graph console needs a seat or spectator token") from exc
         return StreamingResponse(
-            graph_feeds.stream(faction, limit), media_type="text/event-stream",
+            graph_feeds.stream(faction, limit),
+            media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 

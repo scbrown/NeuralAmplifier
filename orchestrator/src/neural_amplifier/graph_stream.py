@@ -32,7 +32,8 @@ class _Feed:
             "reason": self.reason,
             "last_change_age_s": (
                 round(time.monotonic() - self.last_change, 1)
-                if self.last_change is not None else None
+                if self.last_change is not None
+                else None
             ),
             "sequence": self.sequence,
             "changes": list(self.changes),
@@ -100,9 +101,13 @@ class GraphFeeds:
             except (httpx.HTTPError, ConnectionError, StoreCredentialRefused, ValueError) as exc:
                 feed.state = "error"
                 feed.reason = (
-                    str(exc) if type(exc) is ConnectionError else
-                    "credential_unavailable" if isinstance(exc, StoreCredentialRefused) else
-                    "invalid_frame" if isinstance(exc, ValueError) else type(exc).__name__
+                    str(exc)
+                    if type(exc) is ConnectionError
+                    else "credential_unavailable"
+                    if isinstance(exc, StoreCredentialRefused)
+                    else "invalid_frame"
+                    if isinstance(exc, ValueError)
+                    else type(exc).__name__
                 )
                 self.changed.set()
                 await asyncio.sleep(delay)
