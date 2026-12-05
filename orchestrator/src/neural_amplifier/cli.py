@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     runs = sub.add_parser("runs", help="manage finished run artifacts")
     run_sub = runs.add_subparsers(dest="run_command", required=True)
     off_parser = run_sub.add_parser(
-        "offload", help="verify S3 copies before pruning local artifacts"
+        "offload", help="verify archive copies before pruning local artifacts"
     )
     off_parser.add_argument("directory", type=Path, help="one stopped run, or a directory of runs")
     off_parser.add_argument("--older-than", type=float, default=14, metavar="DAYS")

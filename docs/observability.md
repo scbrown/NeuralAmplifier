@@ -632,8 +632,9 @@ work, they run in existing CI, and they are the cheapest high-value work availab
 
 ## Cold run storage
 
-Run artifacts can be offloaded to S3-compatible storage after the service stops. Install the
-optional `storage` extra, set `NA_RUN_SINK=s3://your-bucket/runs`, and give the service a dedicated
+Run artifacts can be offloaded to a filesystem or S3-compatible storage after the service stops.
+Set `NA_RUN_SINK=file:///path/to/cold-storage` for a local or mounted filesystem, or install the
+optional `storage` extra and set `NA_RUN_SINK=s3://your-bucket/runs`. Give the service a dedicated
 `NA_RUN_DIR` containing that run's outputs. With the sink unset, artifacts stay local as before.
 The `neural-amplifier serve` shutdown hook runs after the service has stopped writing, outside
 the decision path. `NA_RUN_DIR` identifies the run; it does not redirect existing output
@@ -644,7 +645,13 @@ Stop external game/driver writers before stopping the service; do not reuse
 an offloaded run directory for another game. The service holds a nonblocking advisory lock for
 its writing lifetime, which also prevents concurrent offload commands.
 
-The sink uses the standard AWS credential chain (environment, shared profile, or workload
+Filesystem storage needs no extra dependencies or credentials. Its URI must use an absolute
+path with no hostname, query or fragment. Targets inside the run root (including symlink
+aliases and archive layouts that would overlap the source) are refused. Files are copied into
+the same manifest layout described below and read back before pruning. Ensure a network
+filesystem is mounted before offloading; the filesystem backend does not validate mount identity.
+
+The S3 sink uses the standard AWS credential chain (environment, shared profile, or workload
 credentials), `AWS_DEFAULT_REGION`, and `AWS_ENDPOINT_URL_S3` (or `AWS_ENDPOINT_URL`) for a
 custom endpoint. Provision a private bucket separately with scoped object read/write access.
 Credentials and deployment addresses belong in the service environment, never in this repo.
@@ -659,21 +666,21 @@ just --command uv run --directory orchestrator --extra storage neural-amplifier 
 
 Age is measured from the newest file in each run, in days. The default is 14; use `0` for a
 known stopped run regardless of age. Dry run hashes the inventory and reports the destination
-and removable bytes without connecting to S3, uploading, or deleting artifacts. A small lock
+and removable bytes without writing to the target, connecting to S3, or deleting artifacts. A small lock
 file may be created. Active locks, symlinks, special files and directories without a
 `decisions.jsonl` recording are refused. External writers must be stopped even for legacy runs
 which did not acquire the service lock.
 
 Each run is stored under `<prefix>/<run-name>/<manifest-sha256>/`, with individual objects in
 `files/` and a `manifest.json` listing every archived relative path, byte size and SHA-256.
-Every uploaded object and the manifest are downloaded and hashed before any local data is
+Every copied file or uploaded object and the manifest are read back and hashed before any local data is
 removed. ETags and object metadata are not treated as verification. Local inventory and content
 are checked again before pruning; a changed source or failed verification retains local data
 and produces a nonzero command exit. Uploads left by a failed attempt are safe to retry.
 
 Local retention includes every `decisions.jsonl`, JSON files with `plan` or `state` in their
 names, and world views referenced by the last 100 records of each decision log. Seat `token`
-files stay local and are never uploaded. The dashboard can still display those recent inputs;
+files stay local and are never archived. The dashboard can still display those recent inputs;
 older decision inputs and bulky logs/snapshots are available in the archive. Decision logs
 remain complete, so local size also depends on their volume. Other secrets must be kept outside
 the artifact directory.
