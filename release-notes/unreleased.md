@@ -1,6 +1,6 @@
 # Neural Amplifier: unreleased
 
-Changes on `main` since v0.4.1.
+Changes on `main` since v0.4.2.
 
 ## Changes
 
