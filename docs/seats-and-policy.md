@@ -779,7 +779,16 @@ disabled, so it is not the host for this.
   "what is it trying to do".
 - **Copilot.** For a seat on `reflex = "copilot"`: the proposal, the reasoning, approve or
   override, and what happens on timeout.
-- **Graph**, later: the seat's Quipu store through a server-side proxy of `/changes/stream`.
+- **Graph**, shipped: `/dashboard/api/graph/stream` proxies each seat's Quipu
+  `/changes/stream` on the server using the private store registry. A seat token sees only
+  its own feed; the spectator sees every seated feed, read-only. Unknown tokens receive 403.
+  Store URLs and bearers never go to the browser. Viewers share one subscription per store;
+  reconnect delays grow from one to thirty seconds, and the last viewer disconnect cancels it.
+  Each frame (including a heartbeat at least every five seconds) reports `not_configured`
+  when no registry is configured, or per-seat `connecting`, `connected` (with last-change age,
+  or no changes yet), or `error` with a redacted reason. Idle connected stores remain connected;
+  dropped or stalled upstreams become errors and reconnect. Recent changes are bounded to
+  thirty pages per seat, rendered as text. This is a recent feed, not a durable audit log.
   Quipu's feeds are not authorised per graph, so a browser never talks to them directly.
 
 The game itself is a Wine window on the game host's display; the console sits beside it or on a
@@ -823,7 +832,7 @@ faction IDs in a body grant no authority. Stale/duplicate replies are refused,
 and illegal overrides leave the proposal open. Approval only submits orders to
 the normal legality and policy guards; the returned outcome reports what the loop
 actually applied, or explicitly says that outcome is still pending. Silence uses
-native fallback, never automatic approval. The per-seat Graph stream is a later slice.
+native fallback, never automatic approval. The per-seat Graph stream is shipped as described above.
 
 ## 8. Spend
 

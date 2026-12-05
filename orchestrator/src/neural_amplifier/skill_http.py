@@ -34,7 +34,7 @@ import os
 import secrets
 import stat
 import threading
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -111,7 +111,15 @@ class _PrivateRequestFilter(logging.Filter):
 
 
 # httpx logs full request URLs at INFO. Other clients keep their normal logging.
-logging.getLogger("httpx").addFilter(_PrivateRequestFilter())
+for _logger_name in (
+    "httpx",
+    "httpcore.connection",
+    "httpcore.http11",
+    "httpcore.http2",
+    "httpcore.proxy",
+    "httpcore.socks",
+):
+    logging.getLogger(_logger_name).addFilter(_PrivateRequestFilter())
 
 
 class HttpStoreBackend:
@@ -421,6 +429,37 @@ class StoreRegistry:
         if store is None:
             raise PermissionError(f"no store is registered for seat identity {identity!r}")
         return HttpStoreBackend(store.url, token_file=store.token_file, label=f"seat {identity}")
+
+    async def change_lines(self, identity: str, since: str) -> AsyncIterator[str]:
+        """Read the change feed without exposing credentials or upstream error bodies."""
+        store = self._seats[identity]
+        private = _private_request.set(True)
+        try:
+            token = store.token_file.read_text(encoding="utf-8").strip()
+            if not token:
+                raise StoreCredentialRefused("credential_unavailable")
+            async with (
+                httpx.AsyncClient(timeout=httpx.Timeout(40, connect=5)) as client,
+                client.stream(
+                    "GET",
+                    store.url + "/changes/stream",
+                    params={"since": since},
+                    headers={"Authorization": f"Bearer {token}"},
+                ) as response,
+            ):
+                if response.status_code != 200:
+                    raise ConnectionError("upstream_http_" + str(response.status_code))
+                if "text/event-stream" not in response.headers.get("content-type", ""):
+                    raise ConnectionError("invalid_content_type")
+                yield ": connected"
+                async for line in response.aiter_lines():
+                    for secret in (token, json.dumps(token, ensure_ascii=True)[1:-1], store.url):
+                        line = line.replace(secret, "[redacted]")
+                    yield line
+        except (OSError, UnicodeError):
+            raise StoreCredentialRefused("credential_unavailable") from None
+        finally:
+            _private_request.reset(private)
 
     def commons(self) -> HttpStoreBackend:
         return HttpStoreBackend(
