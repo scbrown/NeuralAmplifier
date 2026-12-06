@@ -313,9 +313,12 @@ Detail, including the seam and action-space quality per surface:
 
 ## 🧭 What's Next
 
-**Designed, not built.** [docs/seats-and-policy.md](docs/seats-and-policy.md) is the plan for
-the next phase, and it says in its first lines that nothing in it exists yet. The goal is a game
-a person can sit down to: play with the brain, play against it, and watch it think.
+**Partially implemented.** [docs/seats-and-policy.md](docs/seats-and-policy.md) describes the
+next phase and its implementation boundaries. The orchestrator ships seat routing (`seats.py`),
+policy overlays (`faction_policy.py`), strategist reviews (`strategist.py`), a live stream
+(`live.py`), copilot review (`copilot.py`), and a Quipu skill library (`skill_quipu.py`).
+The list below describes the target experience: play with the brain, play against it, and watch
+it think. Source implementations alone do not prove the live-game exit criteria.
 
 - **Seats.** One faction, one principal, and the drivers that act for it. A person, a stateless
   model call and an attached agent harness share a game, each behind a token so that faction
@@ -332,8 +335,7 @@ a person can sit down to: play with the brain, play against it, and watch it thi
 - **A live console.** The dashboard grows a live stream — who is thinking, about what, for how
   long — with a player view that hides opponents and a spectator view that does not.
 
-The build order starts with what needs no new code: a person on the human slot against one
-LLM-routed opponent.
+The design records the build order and the live-game exit criteria for each step.
 
 ## 🧠 Knowledge & Guardrails
 

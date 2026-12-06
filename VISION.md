@@ -55,6 +55,11 @@ target **both**, behind one shared contract.
 | Cost | 32-bit Windows binary; Wine/VM; hard to test/headless | Clean, open, cross-platform, **testable headless** |
 | Role | **Near-term** proving ground | **Long-term** open platform |
 
+The missing production, technology and diplomacy systems above refer to **GLSMAC**. Thinker
+already applies `base.production` and `faction.tech` decisions; diplomacy coverage varies by
+surface. See [Decision Inputs](docs/decision-inputs.md) and the
+[surface registry](docs/game-surface.md) for applied, observed and deterministic boundaries.
+
 **The key insight: the brain is platform-agnostic.** It only needs a *world view* in and an
 *action space* out. So we design **one contract** ([docs/contract.md](contract.md)) and write
 two thin adapters that speak it — nothing in the orchestrator is wasted when we switch or

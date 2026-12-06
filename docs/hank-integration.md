@@ -1,7 +1,9 @@
 # Hank Integration — Grounding & Dev-Time Guardrails
 
-> **Status: design / architecture (pre-alpha).** No orchestrator code exists yet, and the Hank
-> capabilities described here are partly built and partly net-new (marked below). This document
+> **Status: partially implemented (pre-alpha).** `knowledge.py` ships the guard seam; `hank.py`
+> implements local citation and state guards, not the external Hank service. `yupana.py`
+> implements the MCP board-guard client. These gameplay guards are distinct from the code
+> grounding and dev-time roles here, whose upstream limits are listed below. This document
 > covers the two roles where Hank works over **code** — its native domain. For the three roles
 > where Hank is generalized to work over **live game state** (the policy harness, the hot state
 > graph, and what-if), see [policy-harness.md](policy-harness.md). The umbrella design and the
