@@ -9,8 +9,13 @@ Companions: [agent-play.md](agent-play.md) (the attached brain, as built),
 [tenancy-and-isolation.md](tenancy-and-isolation.md) (principals), [observability.md](observability.md)
 (the dashboard this extends), [thinker-adapter-notes.md](thinker-adapter-notes.md) (slot modes).
 
-**Status: DESIGN. Nothing in this document is built.** Where it leans on something that exists,
-it says so and names the file. Line references into the Thinker fork are against `master`
+**Status: partially implemented (pre-alpha).** The orchestrator ships seat routing and tokens
+(`seats.py`), policy overlays (`faction_policy.py`), strategist reviews (`strategist.py`),
+the live stream (`live.py`), copilot review (`copilot.py`), and the Quipu skill library
+(`skill_quipu.py`). These source implementations do not establish that every live-game exit
+criterion in §10 has been demonstrated. Infrastructure provisioning and the broader multi-player
+experience remain design targets; the sections below describe individual implementation boundaries.
+Line references into the Thinker fork are against `master`
 `94f9caf` (2026-08-27, based on upstream v5.5) and were read, not run. They will move when the
 fork syncs to upstream v5.6.
 

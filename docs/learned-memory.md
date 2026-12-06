@@ -1,6 +1,8 @@
 # Learned Memory
 
-> **Status: design / architecture (pre-alpha).** No orchestrator code exists yet.
+> **Status: partially implemented (pre-alpha).** `memory.py` exports decision logs as episodes,
+> writes per-game and durable memories, and recalls tactics through `RememberingRetriever`.
+> Outcome-driven confidence adjustment remains design work (see below).
 > This describes the **memory plane** of the knowledge layer. See
 > [knowledge-architecture.md](knowledge-architecture.md) for the umbrella and
 > [quipu-integration.md](quipu-integration.md) for the wire calls.
@@ -151,12 +153,13 @@ the separate-database-per-identity choice, not on `group_id`. See
 [tenancy-and-isolation.md](tenancy-and-isolation.md) for the full principal /
 tenant-key model.
 
-## What's planned
+## Implementation and remaining work
 
-- The whole memory plane is **rollout phase K3** in
+- The memory plane is **rollout phase K3** in
   [knowledge-architecture.md](knowledge-architecture.md) (postgame extraction → `mem:`
-  episodes; bitemporal per-game/durable; tactics into the prompt). Nothing here is built
-  yet. *Exit criterion: a tactic learned in game N surfaces in game N+1.*
+  episodes; bitemporal per-game/durable; tactics into the prompt). These paths are implemented
+  in `memory.py`; code presence alone does not establish successful learning in a live run.
+  *Exit criterion: a tactic learned in game N surfaces in game N+1.*
 - Confidence adjustment via `mem:Outcome` (`confirmedBy`/`refutedBy`) is a designed
   loop, not an implemented one — the update policy (how much a single game moves
   `confidence`) is still to be specified.

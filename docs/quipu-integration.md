@@ -1,9 +1,10 @@
 # Quipu Integration
 
-> **Status: design / architecture (pre-alpha).** No orchestrator code exists yet.
-> This describes how the Neural Amplifier orchestrator *will* talk to Quipu. It is
-> written honestly about what is designed here versus what is net-new or blocked
-> upstream. See [knowledge-architecture.md](knowledge-architecture.md) for the
+> **Status: partially implemented (pre-alpha).** `datalinks/quipu.py` implements graph-backed
+> retrieval; `knowledge.py` wires retrieval and guards into the decision loop with degradation
+> and provenance. `memory.py` implements learned-memory export and recall, and `skill_quipu.py`
+> implements the seat skill library. Configured stores and upstream capabilities still determine
+> availability; the details below distinguish shipped paths from design targets. See [knowledge-architecture.md](knowledge-architecture.md) for the
 > umbrella design this refines.
 
 Quipu is the **persisted, governed store** behind the knowledge layer: the static

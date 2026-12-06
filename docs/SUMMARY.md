@@ -19,6 +19,7 @@
 - [Hank Integration](hank-integration.md)
 - [Gameplay Policy Harness](policy-harness.md)
 - [Strategy Knowledge](strategy-knowledge.md)
+- [Game-knowledge Reference](game-knowledge.md)
 - [Learned Memory](learned-memory.md)
 - [Tenancy & Isolation](tenancy-and-isolation.md)
 - [SMAC Ontology](ontology/smac-ontology.md)

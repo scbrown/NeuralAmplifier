@@ -16,7 +16,7 @@ game law.
 
 `alphax.txt` in Thinker identifies itself as the Thinker expansion rules file. NeuralAmplifier
 therefore tags its generated graph `house-rule`, not stock canonical; see
-[`datalinks/thinker/README.md`](../datalinks/thinker/README.md). Check the active game's file
+[`datalinks/thinker/README.md`](https://github.com/scbrown/NeuralAmplifier/blob/main/datalinks/thinker/README.md). Check the active game's file
 and `thinker.ini` before assuming a numeric value applies to a particular run.
 
 ## Mechanics that commonly invalidate a plan
