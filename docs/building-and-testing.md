@@ -238,7 +238,10 @@ A maintainer reviews the candidate, checks its notes and waits for complete gree
 CI before merging. **There is no auto-merge.** Once the version and its notes reach
 main, automation creates an annotated tag and calls the reusable `release.yml`
 workflow, which publishes the wheel, source archive and `SHA256SUMS.txt`. A
-version bump without matching notes fails rather than publishing.
+version bump without matching notes fails rather than publishing. Both preparation
+and publication require an authored `## Changes` section: missing, empty or
+placeholder changes (`No changes recorded yet.`) are refused before writing files
+or publishing.
 
 Only `GITHUB_TOKEN` is used. Enable **Allow GitHub Actions to create and approve
 pull requests** in the repository's Actions settings (approval is not performed

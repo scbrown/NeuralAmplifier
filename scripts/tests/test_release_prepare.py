@@ -89,6 +89,44 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "matching versioned"):
             release.plan(self.root)
 
+    def test_prepare_refuses_unauthored_changes_without_writing(self):
+        source = self.root / "release-notes/unreleased.md"
+        project = self.root / "orchestrator/pyproject.toml"
+        original_project = project.read_bytes()
+        for changes in [None, "", " \n\t", "No changes recorded yet."]:
+            text = "# Neural Amplifier: unreleased\n\n"
+            if changes is not None:
+                text += f"## Changes\n\n{changes}\n\n"
+            text += "## Not tested for this release\n\nLive game.\n"
+            with self.subTest(changes=changes):
+                source.write_text(text)
+                with self.assertRaisesRegex(ValueError, "authored Changes"):
+                    release.prepare(self.root, "v0.4.1")
+                self.assertEqual(source.read_text(), text)
+                self.assertEqual(project.read_bytes(), original_project)
+                self.assertFalse((self.root / "release-notes/v0.4.1.md").exists())
+
+    def test_plan_refuses_unauthored_versioned_changes(self):
+        release.prepare(self.root, "v0.4.1")
+        notes = self.root / "release-notes/v0.4.1.md"
+        for changes in [None, "", " \n\t", "No changes recorded yet."]:
+            text = "# Neural Amplifier v0.4.1\n\n"
+            if changes is not None:
+                text += f"## Changes\n\n{changes}\n\n"
+            text += "## Not tested for this release\n\nLive game.\n"
+            with self.subTest(changes=changes):
+                notes.write_text(text)
+                with self.assertRaisesRegex(ValueError, "authored Changes"):
+                    release.plan(self.root)
+
+    def test_authored_changes_can_include_subsections(self):
+        (self.root / "release-notes/unreleased.md").write_text(
+            "# Neural Amplifier: unreleased\n\n## Changes\n\n"
+            "### Fixes\n\n- Preserve authored release notes.\n"
+        )
+        release.prepare(self.root, "v0.4.1")
+        self.assertEqual(release.plan(self.root), ("release", "v0.4.1"))
+
     def test_preparation_is_deterministic_and_preserves_old_notes(self):
         self.feature()
         release.prepare(self.root, "v0.4.1")

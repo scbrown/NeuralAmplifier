@@ -22,6 +22,16 @@ def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
+def require_authored_changes(text):
+    heading = re.search(r"^## Changes[ \t]*$", text, re.MULTILINE)
+    if heading:
+        body = re.split(r"^#{1,2}[ \t]+", text[heading.end():], maxsplit=1, flags=re.MULTILINE)[0]
+    else:
+        body = ""
+    if not body.strip() or "No changes recorded yet." in body:
+        raise ValueError("Release notes must contain an authored Changes section")
+
+
 def plan(root):
     tags = git(root, "tag", "--merged", "HEAD", "--list", "v*").splitlines()
     stable = [tag for tag in tags if VERSION.fullmatch(tag)]
@@ -35,6 +45,7 @@ def plan(root):
         notes = root / f"release-notes/v{current}.md"
         if not notes.is_file() or not notes.read_text().startswith(f"# Neural Amplifier v{current}\n"):
             raise ValueError("Version bump on main has no matching versioned release notes")
+        require_authored_changes(notes.read_text())
         return "release", f"v{current}"
     if git(root, "rev-parse", "HEAD") == git(root, "rev-parse", f"{latest}^{{commit}}"):
         # Also permits retrying publication after tagging succeeded but upload failed.
@@ -57,6 +68,7 @@ def prepare(root, tag):
         raise ValueError(f"Refusing to overwrite {target.name}")
     source = notes_dir / "unreleased.md"
     text = source.read_text()
+    require_authored_changes(text)
     # Drop the old heading and preparation instructions; preserve authored sections.
     sections = text.find("\n## ")
     if sections < 0:
