@@ -1,4 +1,4 @@
-"""`[seats]` — the seat table and the `llm_factions` bitmask derived from it (aegis-8fye.3.1).
+"""`[seats]` — the seat table and the `llm_factions` bitmask derived from it.
 
 Strict at load: a seat that names something nobody built must refuse to start rather than route
 nothing while looking configured. And absent means legacy: no table, nothing changes.
@@ -6,11 +6,12 @@ nothing while looking configured. And absent means legacy: no table, nothing cha
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
 
-from neural_amplifier.config import ConfigError, Seat, llm_factions, load, main
+from neural_amplifier.config import REFLEXES, ConfigError, Seat, llm_factions, load, main
 
 
 def write(tmp_path: Path, body: str) -> Path:
@@ -97,15 +98,22 @@ def test_a_duplicate_seat_refuses(tmp_path: Path) -> None:
         load(write(tmp_path, body))
 
 
-@pytest.mark.parametrize(
-    ("reflex", "slice_id"),
-    [("skills", "8fye.5"), ("policy", "8fye.6")],
-)
-def test_an_unbuilt_reflex_refuses_and_names_its_slice(
-    tmp_path: Path, reflex: str, slice_id: str
-) -> None:
-    with pytest.raises(ConfigError, match=rf"not built yet.*aegis-{slice_id}"):
+@pytest.mark.parametrize("reflex", ["skills", "policy"])
+def test_unroutable_reflex_lists_playable_alternatives(tmp_path: Path, reflex: str) -> None:
+    with pytest.raises(ConfigError) as exc:
         load(write(tmp_path, f'[seats.2]\nprincipal = "p"\nreflex = "{reflex}"\n'))
+
+    message = str(exc.value)
+    assert f"reflex {reflex!r} is designed but not yet routable as a seat reflex" in message
+    assert message.endswith(f"choose one of {', '.join(sorted(REFLEXES))}")
+    assert "aegis-" not in message
+
+
+def test_documented_seat_example_loads(tmp_path: Path) -> None:
+    guide = Path(__file__).resolve().parents[2] / "docs" / "seats-and-policy.md"
+    blocks = re.findall(r"^```toml\n(.*?)^```$", guide.read_text(), re.MULTILINE | re.DOTALL)
+    example = next(block for block in blocks if "[seats." in block)
+    assert load(write(tmp_path, example)).seats
 
 
 @pytest.mark.parametrize(

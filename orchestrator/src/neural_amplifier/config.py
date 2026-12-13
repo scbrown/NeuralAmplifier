@@ -133,7 +133,7 @@ class Run:
     #: this config implies co-location, and a remote orchestrator will silently order nothing.
     game_dir: str | None = None
     #: The run's own directory. Under a seat table each seat's token is written to
-    #: ``<run_dir>/seat-<n>/token`` (aegis-8fye.3, slice C). Absent, the service infers it from a
+    #: ``<run_dir>/seat-<n>/token``. Absent, the service infers it from a
     #: decision log at ``<run>/orch/...``.
     run_dir: str | None = None
     #: The LLM spend ceiling for an UNSEATED run, in USD, per game (``spend.py``). ``NA_BUDGET_USD``
@@ -153,9 +153,8 @@ SEAT_IDS = range(1, 8)
 SEAT_KEYS = {"principal", "strategist", "reflex", "model", "budget_usd", "copilot_proposer"}
 STRATEGISTS = {"agent", "human", "none"}
 REFLEXES = {"scripted", "claude", "claude-code", "agent", "copilot"}
-#: Reflex kinds the design names but no slice has built yet. Refused rather than accepted as a
-#: label that routes nothing, and the message names the slice that builds each (aegis-8fye.3).
-UNBUILT_REFLEXES = {"skills": "aegis-8fye.5", "policy": "aegis-8fye.6"}
+#: These components exist, but the seat router cannot dispatch to them yet.
+UNBUILT_REFLEXES = {"skills": "skill library", "policy": "Thinker policy overlay"}
 
 
 @dataclass(frozen=True)
@@ -199,7 +198,8 @@ def _seat(key: str, fid: int, body: object) -> Seat:
         raise ConfigError(f"{where}: reflex is required ({'|'.join(sorted(REFLEXES))})")
     if reflex in UNBUILT_REFLEXES:
         raise ConfigError(
-            f"{where}: reflex = {reflex!r} is not built yet; {UNBUILT_REFLEXES[reflex]} builds it"
+            f"{where}: reflex {reflex!r} is designed but not yet routable as a seat reflex; "
+            f"choose one of {', '.join(sorted(REFLEXES))}"
         )
     if reflex not in REFLEXES:
         raise ConfigError(f"{where}: reflex must be one of {'|'.join(sorted(REFLEXES))}")
