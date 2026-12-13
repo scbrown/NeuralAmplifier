@@ -65,8 +65,10 @@ The brain never learns which engine it is driving — Thinker and GLSMAC meet it
   > skip 9            # scout holds
 ```
 
-Same loop, two modes: **autonomous opponent**, which is built, and **human copilot**, which is
-designed and not built (see **What's Next**).
+The same loop powers the **autonomous opponent** and the **human copilot**. The copilot is
+implemented in the orchestrator and available on the dashboard. With the seat's reflex set to
+`"copilot"`, a proposer suggests each move. You can approve it, override it with another legal
+move, or refuse it. No one has played a full game with the copilot yet.
 
 > The transcript above is the real record shape — surfaces, metrics, history, action space,
 > guard chain and the post-apply check are all wired and tested, and decisions have executed
@@ -81,7 +83,7 @@ designed and not built (see **What's Next**).
 | Explains *why* it made a move | ❌ | ❌ | ✅ |
 | Every input fully inspectable | ❌ | ⚠️ | ✅ |
 | Plays fair (fog-of-war respected) | ⚠️ (often cheats) | ⚠️ | ✅ |
-| Doubles as a human copilot | ❌ | ❌ | 🚧 designed |
+| Doubles as a human copilot | ❌ | ❌ | ✅ built (first human game pending) |
 | Grounded in the game's rules + real strategy, not hard-coded heuristics | ❌ | ❌ | ✅ |
 
 > **On "plays fair":** that's a design commitment, not a freebie. SMAC hands non-human factions
