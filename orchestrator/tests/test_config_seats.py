@@ -197,6 +197,22 @@ def test_illegal_skill_answer_refused(tmp_path: Path, thinker_base: WorldView) -
     assert all(c.action_id in view.action_ids() for c in result.orders.choices)
 
 
+def test_skill_side_effect_refused(tmp_path: Path, thinker_base: WorldView) -> None:
+    view = thinker_base.model_copy(update={"faction_id": 1})
+    legal = sorted(view.action_ids())[0]
+    store = SkillStore(tmp_path)
+    code = f'def on_decision(view):\n    order("skip", view["faction_id"])\n    return choose("{legal}")\n'
+    store.save("build", "base production", code)
+    for seed in range(store.min_verified_seeds):
+        store.record_trial("build", 1, "fixture", seed, "pass")
+    store.promote("build", 1)
+    router = SeatRouter({1: Seat(1, "player", "skills", skill_dir=str(tmp_path))})
+    with pytest.raises(BrainError, match="choices only"):
+        router.decide(view)
+    result = Orchestrator(router).decide(view)
+    assert result.record.degraded and "choices only" in result.record.degrade_reason
+
+
 def test_documented_seat_example_loads(tmp_path: Path) -> None:
     guide = Path(__file__).resolve().parents[2] / "docs" / "seats-and-policy.md"
     blocks = re.findall(r"^```toml\n(.*?)^```$", guide.read_text(), re.MULTILINE | re.DOTALL)
