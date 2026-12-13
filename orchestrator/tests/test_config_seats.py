@@ -15,6 +15,7 @@ import pytest
 from neural_amplifier.brain import BrainError
 from neural_amplifier.config import ConfigError, Seat, llm_factions, load, main
 from neural_amplifier.contract import WorldView
+from neural_amplifier.orchestrator import Orchestrator
 from neural_amplifier.seats import SeatRouter
 from neural_amplifier.service import create_app
 from neural_amplifier.skills import SkillStore
@@ -155,6 +156,20 @@ def test_skills_and_policy_fixture(
         create_app()
 
 
+def test_policy_rechecks_the_menu(thinker_base: WorldView) -> None:
+    seat = Seat(1, "player", "policy", preferences={"base.production": ("a3", "a1")})
+    router = SeatRouter({1: seat})
+    view = thinker_base.model_copy(
+        update={"faction_id": 1, "action_space": thinker_base.action_space[:2]}
+    )
+    assert [c.action_id for c in router.decide(view).choices] == ["a1"]
+    unavailable = view.model_copy(update={"action_space": view.action_space[1:]})
+    result = Orchestrator(router).decide(unavailable)
+    assert result.record.degraded and result.orders.degraded
+    assert "no offered preference" in result.record.degrade_reason
+    assert [c.action_id for c in result.orders.choices] == ["a2"]
+
+
 def test_skills_require_verified_library_and_interpreter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -162,7 +177,7 @@ def test_skills_require_verified_library_and_interpreter(
     seats = {1: Seat(1, "player", "skills", skill_dir=str(root))}
     with pytest.raises(ConfigError, match="existing skill_dir"):
         SeatRouter(seats)
-    root.mkdir()
+    SkillStore(root).save("trial", "base production", "def on_decision(view):\n    return None\n")
     with pytest.raises(ConfigError, match="verified"):
         SeatRouter(seats)
     _verified(root, "None")
@@ -174,8 +189,12 @@ def test_skills_require_verified_library_and_interpreter(
 def test_illegal_skill_answer_refused(tmp_path: Path, thinker_base: WorldView) -> None:
     _verified(tmp_path, 'choose("unavailable")')
     router = SeatRouter({1: Seat(1, "player", "skills", skill_dir=str(tmp_path))})
+    view = thinker_base.model_copy(update={"faction_id": 1})
     with pytest.raises(BrainError, match="unoffered"):
-        router.decide(thinker_base.model_copy(update={"faction_id": 1}))
+        router.decide(view)
+    result = Orchestrator(router).decide(view)
+    assert result.record.degraded and "unoffered" in result.record.degrade_reason
+    assert all(c.action_id in view.action_ids() for c in result.orders.choices)
 
 
 def test_documented_seat_example_loads(tmp_path: Path) -> None:

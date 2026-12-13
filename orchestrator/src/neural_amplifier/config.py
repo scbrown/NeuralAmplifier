@@ -178,7 +178,7 @@ class Seat:
     budget_usd: float | None = None
     copilot_proposer: str = "scripted"
     skill_dir: str | None = None
-    preferences: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    preferences: dict[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
 
 
 def _seat_id(key: str) -> int:

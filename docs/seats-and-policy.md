@@ -541,11 +541,11 @@ def on_decision(view, want_bases, hold_reserve):
 
 - **Two entry points.** `on_turn` runs when the turn is announced and may set policy, queue
   answers and issue orders. `on_decision` runs on a raised decision and returns an action id or
-  nothing. Nothing means *fall through* — to the policy, then to Thinker.
+  nothing. In a local seat (§4.6), returning nothing tries the next matching skill. If none
+  answers, the decision degrades. The service only runs `on_decision` for these seats.
 - **A skill is a `Brain`.** `SkillBrain` implements the same protocol as every other driver, so
   its answer goes through validation, the guard and the record exactly as a model's would. It
-  cannot name an action the engine did not offer. Records land at `tier = "skill"` with the
-  skill's name and content hash.
+  cannot name an action the engine did not offer. The choice reason includes the skill version.
 - **Deterministic and hermetic.** No clock, no network, no file, no randomness, a step budget.
   The language is Starlark (ruled 2026-11-26), which is built for exactly this and reads like
   the Python a model writes well; `starlark-pyo3` wraps the Rust implementation. The property
