@@ -9,10 +9,13 @@ Companions: [agent-play.md](agent-play.md) (the attached brain, as built),
 [tenancy-and-isolation.md](tenancy-and-isolation.md) (principals), [observability.md](observability.md)
 (the dashboard this extends), [thinker-adapter-notes.md](thinker-adapter-notes.md) (slot modes).
 
-**Status: partially implemented (pre-alpha).** The orchestrator ships seat routing and tokens
-(`seats.py`), policy overlays (`faction_policy.py`), strategist reviews (`strategist.py`),
-the live stream (`live.py`), copilot review (`copilot.py`), and the Quipu skill library
-(`skill_quipu.py`). These source implementations do not establish that every live-game exit
+**Status: partially implemented (pre-alpha).** Seats can play with `scripted`, `claude`,
+`claude-code`, `agent`, or `copilot`. The orchestrator ships seat routing and tokens
+(`seats.py`), strategist reviews (`strategist.py`), the live stream (`live.py`), and copilot
+review (`copilot.py`). The policy knob registry and Thinker overlay are available separately.
+Practice trials use `SkillBrain` with the skill library, which supports Quipu storage
+(`skill_quipu.py`). Seats cannot yet use `skills` or `policy` as reflexes.
+These implementations do not establish that every live-game exit
 criterion in §10 has been demonstrated. Infrastructure provisioning and the broader multi-player
 experience remain design targets; the sections below describe individual implementation boundaries.
 Line references into the Thinker fork are against `master`
@@ -73,13 +76,14 @@ for it.
 ```toml
 # na.toml
 [seats.3]                       # faction id
-principal  = "malcolm"          # who the seat belongs to: a crew member, "stiwi", or a brain name
+principal  = "player-3"         # who the seat belongs to
 strategist = "agent"            # agent | human | none   — slow cadence, never blocks the engine
-reflex     = "skills"           # skills | policy | claude-code | claude | agent | scripted | copilot
+reflex     = "claude-code"      # scripted | claude | claude-code | agent | copilot
+# The planned skills and policy modes are not yet routable as seat reflexes.
 budget_usd = 10.00              # metered ceiling; see §8
 
 [seats.7]
-principal  = "stiwi"
+principal  = "player-7"
 strategist = "human"
 reflex     = "copilot"          # propose, then wait for approve/override in the console
 copilot_proposer = "scripted"   # free default; claude or claude-code explicitly opts into paid proposals
@@ -431,9 +435,9 @@ byte-identical state. Exit for the first cut: two policies from the same save pr
 measurably different build mix over twenty turns, and the engine-emitted `na.outcome.v1` stream
 shows the difference.
 
-A seat on `reflex = "policy"` still routes the surfaces a posture cannot express — tech choice,
-social engineering, council votes — to a model call. Those fire a few times a game, not a few
-times a turn.
+The design target for `reflex = "policy"` is to send decisions a posture cannot express
+to a model. These include tech choices, social engineering and council votes. The seat router
+does not support this mode yet.
 
 ## 5. Skills — saved scripts that outlive the game
 
