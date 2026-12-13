@@ -51,7 +51,7 @@ from .pending import NotClaimable, Pending
 from .practice_skill import PracticeBrain, PracticeSkillStore
 from .queued import Comparator, Predicate, QueuedAnswer, QueueError, QueueStore
 from .replay import WorldViewStore
-from .seats import SEAT_HEADER, SeatRouter, SeatTokens, seat_entities
+from .seats import SEAT_HEADER, LocalSkillBrain, SeatRouter, SeatTokens, seat_entities
 from .skill_http import StoreRegistry, http_library
 from .skill_quipu import FakeBackend, SeatSkills, SkillBackend, SkillLibrary, SkillWriteRefused
 from .skills import SkillBrain
@@ -545,6 +545,10 @@ def create_app(
     # Layer 2 is opt-in and loud: NA_OTEL=1 without the extra installed raises
     # at startup rather than serving a run with no live view (§3).
     practice_path = os.environ.get("NA_PRACTICE_SKILL")
+    if practice_path is not None and any(
+        seat.reflex in {"skills", "policy"} for seat in config.seats.values()
+    ):
+        raise ConfigError("NA_PRACTICE_SKILL would override a skills or policy seat")
     practice_store = PracticeSkillStore(practice_path) if practice_path is not None else None
     resolved_brain = brain or (
         SeatRouter(config.seats, lambda _seat: ScriptedBrain())
@@ -759,7 +763,7 @@ def create_app(
     #
     # Game boundaries. START: here, when a seated app is built, since one app serves one game
     # (``orchestrator.game_id``); the commons is pinned to its head now, so nothing published
-    # after this is visible to this game. Each seat whose driver is a SkillBrain is handed its
+    # after this is visible to this game. Each non-local SkillBrain is handed its
     # SeatSkills: its own book and the pinned commons, never another seat's book. END:
     # ``POST /game/end`` below (operator only), the one game-end hook. A game never ended stays
     # open, and like an abandoned one publishes nothing. Unseated runs touch none of this.
@@ -777,7 +781,7 @@ def create_app(
         skill_game = orchestrator.game_id
         skill_library.start_game(skill_game, seat_identity.values())
         for fid, driver in router.drivers.items():
-            if isinstance(driver, SkillBrain):
+            if isinstance(driver, SkillBrain) and not isinstance(driver, LocalSkillBrain):
                 seat_skills[fid] = skill_library.seat(seat_identity[fid], skill_game)
                 driver.store = seat_skills[fid]
     # Practice pins one exact version after normal seat-library wiring, so that wiring

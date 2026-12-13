@@ -10,11 +10,11 @@ Companions: [agent-play.md](agent-play.md) (the attached brain, as built),
 (the dashboard this extends), [thinker-adapter-notes.md](thinker-adapter-notes.md) (slot modes).
 
 **Status: partially implemented (pre-alpha).** Seats can play with `scripted`, `claude`,
-`claude-code`, `agent`, or `copilot`. The orchestrator ships seat routing and tokens
+`claude-code`, `agent`, `copilot`, `skills` or `policy`. The orchestrator ships seat routing and tokens
 (`seats.py`), strategist reviews (`strategist.py`), the live stream (`live.py`), and copilot
 review (`copilot.py`). The policy knob registry and Thinker overlay are available separately.
 Practice trials use `SkillBrain` with the skill library, which supports Quipu storage
-(`skill_quipu.py`). Seats cannot yet use `skills` or `policy` as reflexes.
+(`skill_quipu.py`). Seats can also run verified local skills or a policy of ordered preferences.
 These implementations do not establish that every live-game exit
 criterion in §10 has been demonstrated. Infrastructure provisioning and the broader multi-player
 experience remain design targets; the sections below describe individual implementation boundaries.
@@ -78,8 +78,7 @@ for it.
 [seats.3]                       # faction id
 principal  = "player-3"         # who the seat belongs to
 strategist = "agent"            # agent | human | none   — slow cadence, never blocks the engine
-reflex     = "claude-code"      # scripted | claude | claude-code | agent | copilot
-# The planned skills and policy modes are not yet routable as seat reflexes.
+reflex     = "claude-code"      # scripted | claude | claude-code | agent | copilot | skills | policy
 budget_usd = 10.00              # metered ceiling; see §8
 
 [seats.7]
@@ -435,9 +434,39 @@ byte-identical state. Exit for the first cut: two policies from the same save pr
 measurably different build mix over twenty turns, and the engine-emitted `na.outcome.v1` stream
 shows the difference.
 
-The design target for `reflex = "policy"` is to send decisions a posture cannot express
-to a model. These include tech choices, social engineering and council votes. The seat router
-does not support this mode yet.
+### 4.6 Choosing from a decision menu
+
+These two seats use the base production fixture's action IDs. Replace them with the IDs
+your adapter offers. Both seats run without a model call.
+
+```toml
+[surfaces]
+"base.production" = true
+
+[seats.1]
+principal = "player-1"
+reflex = "policy"
+preferences = { "base.production" = ["a3", "a1"] }
+
+[seats.2]
+principal = "player-2"
+reflex = "skills"
+skill_dir = "verified-skills"
+```
+
+- `policy` needs at least one known surface with a nonempty list of action IDs. It picks
+  the first listed ID in the current menu. The §4.2 overlay remains independent.
+- `skills` needs the `skills` extra and a local `SkillStore` directory (relative to the
+  service working directory or absolute). Save a skill, record passing trials and promote
+  it as described in §5. The seat loads its own directory at startup and requires an
+  eligible verified version. The shared commons and practice candidates do not supply
+  answers here. Use decision-only skills. For the fixture, a description containing
+  “base production” matches and `return choose(view["action_space"][1]["id"])` in
+  `on_decision(view)` picks the second offered action.
+
+A missing preference, no matching answer, or an illegal skill choice raises a brain error.
+The orchestrator records degradation and applies its usual safe fallback. A missing library
+or interpreter stops startup, as does combining these seats with `NA_PRACTICE_SKILL`.
 
 ## 5. Skills — saved scripts that outlive the game
 
@@ -512,11 +541,11 @@ def on_decision(view, want_bases, hold_reserve):
 
 - **Two entry points.** `on_turn` runs when the turn is announced and may set policy, queue
   answers and issue orders. `on_decision` runs on a raised decision and returns an action id or
-  nothing. Nothing means *fall through* — to the policy, then to Thinker.
+  nothing. In a local seat (§4.6), returning nothing tries the next matching skill. If none
+  answers, the decision degrades. The service only runs `on_decision` for these seats.
 - **A skill is a `Brain`.** `SkillBrain` implements the same protocol as every other driver, so
   its answer goes through validation, the guard and the record exactly as a model's would. It
-  cannot name an action the engine did not offer. Records land at `tier = "skill"` with the
-  skill's name and content hash.
+  cannot name an action the engine did not offer. The choice reason includes the skill version.
 - **Deterministic and hermetic.** No clock, no network, no file, no randomness, a step budget.
   The language is Starlark (ruled 2026-11-26), which is built for exactly this and reads like
   the Python a model writes well; `starlark-pyo3` wraps the Rust implementation. The property

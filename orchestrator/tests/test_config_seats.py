@@ -7,11 +7,18 @@ nothing while looking configured. And absent means legacy: no table, nothing cha
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
 
-from neural_amplifier.config import REFLEXES, ConfigError, Seat, llm_factions, load, main
+from neural_amplifier.brain import BrainError
+from neural_amplifier.config import ConfigError, Seat, llm_factions, load, main
+from neural_amplifier.contract import WorldView
+from neural_amplifier.orchestrator import Orchestrator
+from neural_amplifier.seats import SeatRouter
+from neural_amplifier.service import create_app
+from neural_amplifier.skills import SkillStore
 
 
 def write(tmp_path: Path, body: str) -> Path:
@@ -98,15 +105,112 @@ def test_a_duplicate_seat_refuses(tmp_path: Path) -> None:
         load(write(tmp_path, body))
 
 
-@pytest.mark.parametrize("reflex", ["skills", "policy"])
-def test_unroutable_reflex_lists_playable_alternatives(tmp_path: Path, reflex: str) -> None:
-    with pytest.raises(ConfigError) as exc:
-        load(write(tmp_path, f'[seats.2]\nprincipal = "p"\nreflex = "{reflex}"\n'))
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        ('reflex = "skills"', "skill_dir"),
+        ('reflex = "policy"', "preferences"),
+        ('reflex = "policy"\npreferences = { bogus = ["a1"] }', "unknown policy surface"),
+        ('reflex = "policy"\npreferences = { "base.production" = [] }', "action IDs"),
+        ('reflex = "scripted"\nskill_dir = "books"', "skill_dir requires"),
+        ('reflex = "skills"\nskill_dir = "books"\npreferences = {}', "preferences requires"),
+    ],
+)
+def test_reflex_inputs(tmp_path: Path, body: str, error: str) -> None:
+    with pytest.raises(ConfigError, match=error):
+        load(write(tmp_path, f'[seats.2]\nprincipal = "p"\n{body}\n'))
 
-    message = str(exc.value)
-    assert f"reflex {reflex!r} is designed but not yet routable as a seat reflex" in message
-    assert message.endswith(f"choose one of {', '.join(sorted(REFLEXES))}")
-    assert "aegis-" not in message
+
+def _verified(root: Path, answer: str) -> None:
+    store = SkillStore(root)
+    store.save("build", "base production", f"def on_decision(view):\n    return {answer}\n")
+    for seed in range(store.min_verified_seeds):
+        store.record_trial("build", 1, "fixture", seed, "pass")
+    store.promote("build", 1)
+
+
+def test_skills_and_policy_fixture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, thinker_base: WorldView
+) -> None:
+    guide = Path(__file__).resolve().parents[2] / "docs" / "seats-and-policy.md"
+    blocks = re.findall(r"^```toml\n(.*?)^```$", guide.read_text(), re.MULTILINE | re.DOTALL)
+    example = next(block for block in blocks if 'reflex = "skills"' in block)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NA_CONFIG", str(write(tmp_path, example)))
+    monkeypatch.setenv("NA_RUN_DIR", str(tmp_path))
+    monkeypatch.setenv("NA_ALLOW_BLIND", "1")
+    _verified(tmp_path / "verified-skills", 'choose(view["action_space"][1]["id"])')
+    orch = create_app().state.orchestrator
+    assert isinstance(orch.brain, SeatRouter)
+    for fid, expected in [(1, "a3"), (2, "a2")]:
+        view = thinker_base.model_copy(update={"faction_id": fid})
+        result = orch.decide(view)
+        assert not result.record.degraded, result.record.degrade_reason
+        assert [c.action_id for c in result.orders.choices] == [expected]
+        assert expected in view.action_ids()
+        missing = view.model_copy(update={"surface_id": "faction.research", "scope": "turn"})
+        with pytest.raises(BrainError, match="no offered preference|no verified skill"):
+            orch.brain.decide(missing)
+    monkeypatch.setenv("NA_PRACTICE_SKILL", "candidate.json")
+    with pytest.raises(ConfigError, match="would override"):
+        create_app()
+
+
+def test_policy_rechecks_the_menu(thinker_base: WorldView) -> None:
+    seat = Seat(1, "player", "policy", preferences={"base.production": ("a3", "a1")})
+    router = SeatRouter({1: seat})
+    view = thinker_base.model_copy(
+        update={"faction_id": 1, "action_space": thinker_base.action_space[:2]}
+    )
+    assert [c.action_id for c in router.decide(view).choices] == ["a1"]
+    unavailable = view.model_copy(update={"action_space": view.action_space[1:]})
+    result = Orchestrator(router).decide(unavailable)
+    assert result.record.degraded and result.orders.degraded
+    assert "no offered preference" in result.record.degrade_reason
+    assert [c.action_id for c in result.orders.choices] == ["a2"]
+
+
+def test_skills_require_verified_library_and_interpreter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "book"
+    seats = {1: Seat(1, "player", "skills", skill_dir=str(root))}
+    with pytest.raises(ConfigError, match="existing skill_dir"):
+        SeatRouter(seats)
+    SkillStore(root).save("trial", "base production", "def on_decision(view):\n    return None\n")
+    with pytest.raises(ConfigError, match="verified"):
+        SeatRouter(seats)
+    _verified(root, "None")
+    monkeypatch.setitem(sys.modules, "starlark", None)
+    with pytest.raises(ConfigError, match="skills extra"):
+        SeatRouter(seats)
+
+
+def test_illegal_skill_answer_refused(tmp_path: Path, thinker_base: WorldView) -> None:
+    _verified(tmp_path, 'choose("unavailable")')
+    router = SeatRouter({1: Seat(1, "player", "skills", skill_dir=str(tmp_path))})
+    view = thinker_base.model_copy(update={"faction_id": 1})
+    with pytest.raises(BrainError, match="unoffered"):
+        router.decide(view)
+    result = Orchestrator(router).decide(view)
+    assert result.record.degraded and "unoffered" in result.record.degrade_reason
+    assert all(c.action_id in view.action_ids() for c in result.orders.choices)
+
+
+def test_skill_side_effect_refused(tmp_path: Path, thinker_base: WorldView) -> None:
+    view = thinker_base.model_copy(update={"faction_id": 1})
+    legal = sorted(view.action_ids())[0]
+    store = SkillStore(tmp_path)
+    code = f'def on_decision(view):\n    order("skip", view["faction_id"])\n    return choose("{legal}")\n'
+    store.save("build", "base production", code)
+    for seed in range(store.min_verified_seeds):
+        store.record_trial("build", 1, "fixture", seed, "pass")
+    store.promote("build", 1)
+    router = SeatRouter({1: Seat(1, "player", "skills", skill_dir=str(tmp_path))})
+    with pytest.raises(BrainError, match="choices only"):
+        router.decide(view)
+    result = Orchestrator(router).decide(view)
+    assert result.record.degraded and "choices only" in result.record.degrade_reason
 
 
 def test_documented_seat_example_loads(tmp_path: Path) -> None:

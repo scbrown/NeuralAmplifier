@@ -22,17 +22,80 @@ from pathlib import Path
 
 from .agent_brain import AgentBrain
 from .brain import Brain, BrainError, ClaudeBrain, ScriptedBrain
-from .config import Seat
-from .contract import Orders, WorldView
+from .config import ConfigError, Seat
+from .contract import Choice, Orders, WorldView
 from .copilot import CopilotBrain
 from .pending import DecisionQueue
+from .skills import SkillBrain, SkillStore, _parse
+from .validate import validate
 
 #: The header an MCP server sends its seat token in (slice C).
 SEAT_HEADER = "X-NA-Seat"
 
 
+class PolicyBrain:
+    """Choose the first offered preference for this surface, in operator order."""
+
+    name = "policy"
+
+    def __init__(self, seat: Seat) -> None:
+        if not seat.preferences:
+            raise ConfigError(f"seat {seat.faction_id}: policy requires preferences")
+        self.preferences = seat.preferences
+
+    def decide(self, world_view: WorldView) -> Orders:
+        surface = world_view.surface_id
+        offered = world_view.action_ids()
+        for action in self.preferences.get(surface or "", ()):
+            if action in offered:
+                return Orders(choices=[Choice(action_id=action, reason=f"policy for {surface}")])
+        raise BrainError(f"policy: no offered preference for {surface!r}")
+
+
+class _NoSkillAnswer:
+    name = "unanswered"
+
+    def decide(self, world_view: WorldView) -> Orders:
+        raise BrainError(f"skills: no verified skill answered {world_view.surface_id!r}")
+
+
+class LocalSkillBrain(SkillBrain):
+    """Pin a local library at startup and require an entirely legal answer."""
+
+    name = "skills"
+
+    def __init__(self, seat: Seat) -> None:
+        where = f"seat {seat.faction_id}: skills"
+        if not seat.skill_dir or not Path(seat.skill_dir).is_dir():
+            raise ConfigError(f"{where} requires an existing skill_dir: {seat.skill_dir!r}")
+        try:
+            super().__init__(SkillStore(seat.skill_dir), _NoSkillAnswer())
+            eligible = self.store.eligible(self.statuses, self.engine_knobs)
+            if not eligible:
+                raise ValueError("no eligible verified skills")
+            for skill in eligible:
+                _parse(skill.name, skill.code)
+        except ImportError as exc:
+            raise ConfigError(f"{where} requires Starlark (install the skills extra)") from exc
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            raise ConfigError(f"{where} cannot load {seat.skill_dir}: {exc}") from exc
+
+    def decide(self, world_view: WorldView) -> Orders:
+        orders = super().decide(world_view)
+        if self.last_effects:
+            raise BrainError("skills: seat decisions support choices only")
+        checked = validate(orders, world_view)
+        if checked.unknown or checked.duplicates:
+            raise BrainError("skills: unoffered or duplicate action")
+        return orders
+
+
 def build_reflex(seat: Seat, queue: DecisionQueue | None = None) -> Brain:
     """The driver for one seat, from the constructors ``build_brain`` already uses."""
+    if seat.reflex == "skills":
+        return LocalSkillBrain(seat)
+    if seat.reflex == "policy":
+        return PolicyBrain(seat)
     if seat.reflex == "scripted":
         return ScriptedBrain()
     if seat.reflex == "claude":

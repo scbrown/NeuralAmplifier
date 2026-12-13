@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import surfaces
 from .policy import SurfacePolicy, parse_surfaces
 
 #: Repo root, beside the justfile. Overridable with ``NA_CONFIG``.
@@ -150,11 +151,18 @@ class Run:
 
 #: Faction ids a seat can name. 0 is the native-life "faction" and never a player.
 SEAT_IDS = range(1, 8)
-SEAT_KEYS = {"principal", "strategist", "reflex", "model", "budget_usd", "copilot_proposer"}
+SEAT_KEYS = {
+    "principal",
+    "strategist",
+    "reflex",
+    "model",
+    "budget_usd",
+    "copilot_proposer",
+    "skill_dir",
+    "preferences",
+}
 STRATEGISTS = {"agent", "human", "none"}
-REFLEXES = {"scripted", "claude", "claude-code", "agent", "copilot"}
-#: These components exist, but the seat router cannot dispatch to them yet.
-UNBUILT_REFLEXES = {"skills": "skill library", "policy": "Thinker policy overlay"}
+REFLEXES = {"scripted", "claude", "claude-code", "agent", "copilot", "skills", "policy"}
 
 
 @dataclass(frozen=True)
@@ -169,6 +177,8 @@ class Seat:
     model: str | None = None
     budget_usd: float | None = None
     copilot_proposer: str = "scripted"
+    skill_dir: str | None = None
+    preferences: dict[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
 
 
 def _seat_id(key: str) -> int:
@@ -196,12 +206,7 @@ def _seat(key: str, fid: int, body: object) -> Seat:
     reflex = body.get("reflex")
     if reflex is None:
         raise ConfigError(f"{where}: reflex is required ({'|'.join(sorted(REFLEXES))})")
-    if reflex in UNBUILT_REFLEXES:
-        raise ConfigError(
-            f"{where}: reflex {reflex!r} is designed but not yet routable as a seat reflex; "
-            f"choose one of {', '.join(sorted(REFLEXES))}"
-        )
-    if reflex not in REFLEXES:
+    if not isinstance(reflex, str) or reflex not in REFLEXES:
         raise ConfigError(f"{where}: reflex must be one of {'|'.join(sorted(REFLEXES))}")
     strategist = body.get("strategist", "none")
     if strategist not in STRATEGISTS:
@@ -219,7 +224,30 @@ def _seat(key: str, fid: int, body: object) -> Seat:
         raise ConfigError(f"{where}: copilot_proposer must be scripted, claude or claude-code")
     if "copilot_proposer" in body and reflex != "copilot":
         raise ConfigError(f"{where}: copilot_proposer requires reflex = 'copilot'")
-    return Seat(fid, principal, reflex, strategist, model, budget, proposer)
+    skill_dir = body.get("skill_dir")
+    if reflex == "skills":
+        if not isinstance(skill_dir, str) or not skill_dir.strip():
+            raise ConfigError(f"{where}: skills requires skill_dir")
+    elif "skill_dir" in body:
+        raise ConfigError(f"{where}: skill_dir requires reflex = 'skills'")
+    preferences = {}
+    if reflex == "policy":
+        rules = body.get("preferences")
+        if not isinstance(rules, dict) or not rules:
+            raise ConfigError(f"{where}: policy requires a nonempty preferences table")
+        for surface, actions in rules.items():
+            if not surfaces.is_known(surface):
+                raise ConfigError(f"{where}: unknown policy surface {surface!r}")
+            if (
+                not isinstance(actions, list)
+                or not actions
+                or not all(isinstance(action, str) and action.strip() for action in actions)
+            ):
+                raise ConfigError(f"{where}: preferences for {surface} need a list of action IDs")
+            preferences[surface] = tuple(actions)
+    elif "preferences" in body:
+        raise ConfigError(f"{where}: preferences requires reflex = 'policy'")
+    return Seat(fid, principal, reflex, strategist, model, budget, proposer, skill_dir, preferences)
 
 
 def parse_seats(table: dict[str, Any]) -> dict[int, Seat]:
