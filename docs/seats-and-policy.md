@@ -344,17 +344,17 @@ The first policy vocabulary, in order of leverage:
 10. **Project and satellite limits.**
 
 **Not steerable in the fork as it stands, and the design should not pretend otherwise:**
-`enemy_strategy`, `enemy_diplomacy`, the legacy `enemy_move`, and the engine's own `social_ai`
-and `base_hurry` are raw addresses in `terranx.exe` with no Thinker override. Diplomacy stays a
-decision surface.
+the legacy `enemy_move`, and the engine's own `social_ai` and `base_hurry` are raw addresses in
+`terranx.exe` with no Thinker override. Diplomacy stays a decision surface.
 
-**That list is about to get shorter.** The fork is based on upstream v5.5 and is 17 commits
-behind. Upstream v5.6 (2026-11-24) rewrites `enemy_diplomacy` and `enemy_strategy` as C++ in
-`src/faction_event.cpp`, jumped to from the engine's addresses, and adds two diplomacy options,
-`rival_friction_bias` and `rival_defiance_bias`. After a sync, AI diplomacy and strategy have
-read sites like everything else in this section. The sync is not free — upstream renamed
-functions and rewrote files the fork edits heavily (`gameturn.cpp`, `faction.cpp`, `base.cpp`,
-`patch.cpp`) — and it should land before the policy seams are cut, so they are cut once.
+**That list got shorter on 2026-11-27.** The fork was synced from upstream v5.5 to v5.6
+(2026-11-24), which rewrites `enemy_diplomacy` and `enemy_strategy` as C++ in
+`src/faction_event.cpp`, jumped to from the engine's addresses (`patch.cpp`), and adds two
+diplomacy options, `rival_friction_bias` and `rival_defiance_bias`. AI diplomacy and strategy now
+have read sites like everything else in this section.
+Upstream keeps moving code out of the binary: v5.6.1 (2026-12-02) and the pathfinding rewrite of
+2026-12-13 (`path.cpp`, `pathutil.cpp`, more of `Console` and `MapWin`) are three commits the
+fork does not have, and its weekly trial merge of them conflicted on 2026-12-14.
 
 ### 4.2 How a policy reaches the game
 
