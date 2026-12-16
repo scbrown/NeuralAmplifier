@@ -22,13 +22,17 @@ def git(root, *args):
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
-def require_authored_changes(text):
+def has_authored_changes(text):
     heading = re.search(r"^## Changes[ \t]*$", text, re.MULTILINE)
     if heading:
         body = re.split(r"^#{1,2}[ \t]+", text[heading.end():], maxsplit=1, flags=re.MULTILINE)[0]
     else:
         body = ""
-    if not body.strip() or "No changes recorded yet." in body:
+    return bool(body.strip()) and "No changes recorded yet." not in body
+
+
+def require_authored_changes(text):
+    if not has_authored_changes(text):
         raise ValueError("Release notes must contain an authored Changes section")
 
 
@@ -50,6 +54,10 @@ def plan(root):
     if git(root, "rev-parse", "HEAD") == git(root, "rev-parse", f"{latest}^{{commit}}"):
         # Also permits retrying publication after tagging succeeded but upload failed.
         return "release", latest
+    if not has_authored_changes((root / "release-notes/unreleased.md").read_text()):
+        # Nothing release-worthy is recorded yet (for example a docs-only push).
+        # Wait for authored notes instead of failing a preparation that must refuse.
+        return "idle", ""
     major, minor, patch = version_tuple(current)
     return "prepare", f"v{major}.{minor}.{patch + 1}"
 

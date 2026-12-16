@@ -241,7 +241,9 @@ workflow, which publishes the wheel, source archive and `SHA256SUMS.txt`. A
 version bump without matching notes fails rather than publishing. Both preparation
 and publication require an authored `## Changes` section: missing, empty or
 placeholder changes (`No changes recorded yet.`) are refused before writing files
-or publishing.
+or publishing. A push to `main` that leaves the unreleased `## Changes` section
+unauthored (for example a docs-only change) plans `idle`: no candidate is prepared
+and the run succeeds; record a change note on `main` to start the next candidate.
 
 Only `GITHUB_TOKEN` is used. Enable **Allow GitHub Actions to create and approve
 pull requests** in the repository's Actions settings (approval is not performed

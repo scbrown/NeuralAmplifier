@@ -71,6 +71,11 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(release.plan(self.root), ("release", "v0.4.1"))
         (self.root / "next.txt").write_text("Next feature")
         self.commit()
+        self.assertEqual(release.plan(self.root), ("idle", ""))  # No notes authored yet.
+        unreleased = self.root / "release-notes/unreleased.md"
+        unreleased.write_text(unreleased.read_text().replace(
+            "No changes recorded yet.", "- Next feature."))
+        self.commit()
         self.assertEqual(release.plan(self.root), ("prepare", "v0.4.2"))
 
     def test_existing_tag_cannot_move(self):
@@ -105,6 +110,19 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(source.read_text(), text)
                 self.assertEqual(project.read_bytes(), original_project)
                 self.assertFalse((self.root / "release-notes/v0.4.1.md").exists())
+
+    def test_plan_idles_on_unauthored_unreleased_changes(self):
+        source = self.root / "release-notes/unreleased.md"
+        for changes in [None, "", " \n\t", "No changes recorded yet."]:
+            text = "# Neural Amplifier: unreleased\n\n"
+            if changes is not None:
+                text += f"## Changes\n\n{changes}\n\n"
+            text += "## Not tested for this release\n\nLive game.\n"
+            with self.subTest(changes=changes):
+                source.write_text(text)
+                self.commit()
+                self.assertEqual(release.plan(self.root), ("idle", ""))
+        self.assertFalse((self.root / "release-notes/v0.4.1.md").exists())
 
     def test_plan_refuses_unauthored_versioned_changes(self):
         release.prepare(self.root, "v0.4.1")
