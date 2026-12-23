@@ -123,6 +123,7 @@ changing the module — most of these look like ordinary plumbing and are not.
 | `datalinks/` | SMAC's own rules → Quipu | Provenance on every fact, and **filtered on read** or the tag is decoration |
 | `brain.py` | Claude / scripted brains | CI never makes a paid call |
 | `claude_code_brain.py` | Claude Code execution, bounded transient attempts, provider-call outcomes | An attempt budget includes the first call; telemetry never changes a decision outcome |
+| `local_brain.py` | The free Copilot proposer on a model you run | Never sends a credential, so it cannot spend outside the ceiling |
 | `agent_brain.py` | The brain that *is* an attached agent | An agent is not a privileged client — its orders take the same path a model's do |
 | `pending.py` | Decisions waiting for an answer | One decision is answered once, by one agent, or explicitly abandoned |
 | `doorbell.py` | The optional tmux nudge | Never load-bearing: asking (`next_decision`) always works, and no game data rides on a command line |

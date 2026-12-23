@@ -4,8 +4,9 @@ Changes on `main` since v0.4.3.
 
 ## Changes
 
-No changes recorded yet.
+- Copilot seats can use `copilot_proposer = "local"`: a free model you run behind an
+  OpenAI-compatible endpoint proposes each move for your review.
 
 ## Not tested for this release
 
-No release validation recorded yet.
+No live game has been played with the local Copilot proposer.
