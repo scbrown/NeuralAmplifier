@@ -22,9 +22,10 @@ from pathlib import Path
 
 from .agent_brain import AgentBrain
 from .brain import Brain, BrainError, ClaudeBrain, ScriptedBrain
-from .config import ConfigError, Seat
+from .config import COPILOT_PROPOSERS, ConfigError, Seat
 from .contract import Choice, Orders, WorldView
 from .copilot import CopilotBrain
+from .local_brain import DEFAULT_URL, LocalBrain
 from .pending import DecisionQueue
 from .skills import SkillBrain, SkillStore, _parse
 from .validate import validate
@@ -109,8 +110,10 @@ def build_reflex(seat: Seat, queue: DecisionQueue | None = None) -> Brain:
         # scopes each claim by seat rather than by which queue it happened to reach.
         return AgentBrain(queue=queue)
     if seat.reflex == "copilot":
-        if seat.copilot_proposer not in {"scripted", "claude", "claude-code"}:
+        if seat.copilot_proposer not in COPILOT_PROPOSERS:
             raise ValueError("unsupported copilot proposer")
+        if seat.copilot_proposer == "local":
+            return CopilotBrain(LocalBrain(seat.model or "", seat.local_url or DEFAULT_URL))
         return CopilotBrain(build_reflex(replace(seat, reflex=seat.copilot_proposer)))
     # `config.parse_seats` refuses every other reflex, so this is a Seat built by hand.
     raise ValueError(f"seat {seat.faction_id}: no driver for reflex {seat.reflex!r}")

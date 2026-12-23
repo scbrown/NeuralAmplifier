@@ -158,10 +158,12 @@ SEAT_KEYS = {
     "model",
     "budget_usd",
     "copilot_proposer",
+    "local_url",
     "skill_dir",
     "preferences",
 }
 STRATEGISTS = {"agent", "human", "none"}
+COPILOT_PROPOSERS = ("scripted", "local", "claude", "claude-code")
 REFLEXES = {"scripted", "claude", "claude-code", "agent", "copilot", "skills", "policy"}
 
 
@@ -179,6 +181,8 @@ class Seat:
     copilot_proposer: str = "scripted"
     skill_dir: str | None = None
     preferences: dict[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
+    #: Where ``copilot_proposer = "local"`` finds its model; None is the driver's own default.
+    local_url: str | None = None
 
 
 def _seat_id(key: str) -> int:
@@ -220,10 +224,21 @@ def _seat(key: str, fid: int, body: object) -> Seat:
             raise ConfigError(f"{where}: budget_usd must be a number >= 0")
         budget = float(budget)
     proposer = body.get("copilot_proposer", "scripted")
-    if not isinstance(proposer, str) or proposer not in {"scripted", "claude", "claude-code"}:
-        raise ConfigError(f"{where}: copilot_proposer must be scripted, claude or claude-code")
+    if not isinstance(proposer, str) or proposer not in COPILOT_PROPOSERS:
+        raise ConfigError(f"{where}: copilot_proposer must be one of {'|'.join(COPILOT_PROPOSERS)}")
     if "copilot_proposer" in body and reflex != "copilot":
         raise ConfigError(f"{where}: copilot_proposer requires reflex = 'copilot'")
+    local_url = body.get("local_url")
+    if proposer == "local":
+        from .local_brain import valid_url
+
+        # No default model: the one that answers has to be one this machine actually has.
+        if model is None or not model.strip():
+            raise ConfigError(f"{where}: copilot_proposer = 'local' requires model")
+        if local_url is not None and not valid_url(local_url):
+            raise ConfigError(f"{where}: local_url must be a plain http(s) url, no credentials")
+    elif "local_url" in body:
+        raise ConfigError(f"{where}: local_url requires copilot_proposer = 'local'")
     skill_dir = body.get("skill_dir")
     if reflex == "skills":
         if not isinstance(skill_dir, str) or not skill_dir.strip():
@@ -247,7 +262,18 @@ def _seat(key: str, fid: int, body: object) -> Seat:
             preferences[surface] = tuple(actions)
     elif "preferences" in body:
         raise ConfigError(f"{where}: preferences requires reflex = 'policy'")
-    return Seat(fid, principal, reflex, strategist, model, budget, proposer, skill_dir, preferences)
+    return Seat(
+        fid,
+        principal,
+        reflex,
+        strategist,
+        model,
+        budget,
+        proposer,
+        skill_dir,
+        preferences,
+        local_url,
+    )
 
 
 def parse_seats(table: dict[str, Any]) -> dict[int, Seat]:

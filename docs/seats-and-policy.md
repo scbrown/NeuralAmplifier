@@ -85,7 +85,7 @@ budget_usd = 10.00              # metered ceiling; see §8
 principal  = "player-7"
 strategist = "human"
 reflex     = "copilot"          # propose, then wait for approve/override in the console
-copilot_proposer = "scripted"   # free default; claude or claude-code explicitly opts into paid proposals
+copilot_proposer = "scripted"   # free default; "local" is a free model you run; claude or claude-code is paid
 ```
 
 - **`SeatRouter` is a `Brain`.** It reads the faction off the world view — which the engine
@@ -860,6 +860,26 @@ existing `thinker.ini` keeps its own value. The review window is at most 30 seco
 and shorter than the engine's deadline, including time spent generating the
 proposal. A slow proposal that exhausts that window is never offered for late
 approval.
+
+`scripted` only repeats the engine's own fallback, so approving it and staying silent
+apply the same move. To review real suggestions without spending, use
+`copilot_proposer = "local"`, a model you run behind an OpenAI-compatible endpoint:
+
+```toml
+[seats.7]
+principal        = "player-7"
+reflex           = "copilot"
+copilot_proposer = "local"
+model            = "gemma4:12b"                  # required: a model your server has
+local_url        = "http://127.0.0.1:11434/v1"   # optional; this is the default (Ollama)
+```
+
+It is never billed, and it sends no credentials, so an endpoint that charges refuses it. The
+model may use at most half of the engine's deadline, capped at 15 seconds, and the rest is
+left for the review. Any failure (unreachable, slow, unusable or illegal answer) uses native
+fallback with the reason on the record. Load the model before the game starts, since a cold load
+can outlast that window, and give it a context large enough for the prompt and world view:
+some servers silently cut a prompt that does not fit.
 
 `GET /dashboard/api/copilot` uses the same seat/spectator token rule as the other
 console panes. The owning seat can approve the proposed orders, override with an
