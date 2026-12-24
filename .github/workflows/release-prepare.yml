@@ -56,11 +56,15 @@ jobs:
             orchestrator/uv.lock
             release-notes
           body: |
-            Automated release preparation. Review the version and release notes,
-            wait for all CI checks, then merge to authorize publication.
-            This PR is never automatically merged.
+            Automated release preparation. Merging this PR publishes the release.
+            Release automation may merge it once every required check is green on
+            its head. To stop that, add the `hold` label.
       # GITHUB_TOKEN branch writes cannot start push workflows. Dispatch is an
-      # explicit exception, so checks run on the candidate SHA without a PAT.
+      # explicit exception, so CI runs on the candidate SHA without a PAT.
+      # This is early evidence only: GitHub does not count workflow_dispatch jobs
+      # towards a PR's required checks. Those come from the pull_request run,
+      # which GitHub holds (action_required) on a GITHUB_TOKEN-made PR until an
+      # account with write access approves it.
       - name: Start CI on the prepare branch
         if: steps.pr.outputs.pull-request-number != ''
         uses: actions/github-script@v7
