@@ -315,6 +315,8 @@ Detail, including the seam and action-space quality per surface:
 
 ## 🧭 What's Next
 
+The short version, with a timeline, is in **[ROADMAP.md](ROADMAP.md)**.
+
 **Partially implemented.** [docs/seats-and-policy.md](docs/seats-and-policy.md) describes the
 next phase and its implementation boundaries. The orchestrator ships seat routing (`seats.py`),
 policy overlays (`faction_policy.py`), strategist reviews (`strategist.py`), a live stream
