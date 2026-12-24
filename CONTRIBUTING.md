@@ -208,6 +208,8 @@ The design is written down and source-grounded; please read before building.
   exists. That table is how we know what an AI player can and cannot do.
 - **Touching a Cargo/CMake feature or a CI lane?** Wire it into CI in the same change — a
   feature that ships dark isn't shipped.
+- **Finishing something on the roadmap?** Update [ROADMAP.md](ROADMAP.md) in the same pull
+  request.
 - **Record what you couldn't verify.** These docs cite `file:line` and are explicit about
   inference vs. fact. Keep that habit; a confident wrong citation costs more than a gap.
 
