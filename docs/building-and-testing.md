@@ -234,8 +234,10 @@ same candidate; make release-note edits on main so the refresh preserves them.
 For a minor or major release, prepare the desired version and matching versioned
 notes in a reviewed PR instead.
 
-A maintainer reviews the candidate, checks its notes and waits for complete green
-CI before merging. **There is no auto-merge.** Once the version and its notes reach
+Merging the candidate publishes the release. No workflow in this repository merges
+it, but maintainer release automation outside the repository may do so once every
+required check is green on its head. Add the `hold` label to keep a candidate open.
+Once the version and its notes reach
 main, automation creates an annotated tag and calls the reusable `release.yml`
 workflow, which publishes the wheel, source archive and `SHA256SUMS.txt`. A
 version bump without matching notes fails rather than publishing. Both preparation
@@ -249,13 +251,23 @@ Only `GITHUB_TOKEN` is used. Enable **Allow GitHub Actions to create and approve
 pull requests** in the repository's Actions settings (approval is not performed
 by this workflow). The workflow explicitly dispatches `ci.yml` on the candidate
 branch and calls `release.yml`, because token-created pushes do not trigger
-other push workflows. The dispatched CI checks attach to the candidate commit.
-See [GitHub's workflow trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+other push workflows. See [GitHub's workflow trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+
+The dispatched CI run is early evidence on the candidate commit. It does not satisfy
+the required checks on `main`:
+[GitHub does not evaluate `workflow_dispatch` jobs for a pull request](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
+The required checks come from the candidate's `pull_request` run. Because
+`GITHUB_TOKEN` created or updated the PR,
+[GitHub holds that run](https://docs.github.com/en/actions/concepts/security/github_token)
+as `action_required` until an account with write access approves it. Until then the
+PR shows no checks and stays blocked, even when the dispatched run is green. Each
+refresh of the candidate creates a new head and a new held run.
 
 Run `just release test` for offline Git/uv transition tests and `just release plan`
 to inspect the current checkout's next action. CI runs those tests too. For the
 live acceptance check, merge an ordinary change after installing the workflow,
-observe one prepare PR and its dispatched checks, then merge the reviewed PR.
+observe one prepare PR and its dispatched checks, approve its held `pull_request`
+run if automation has not, then merge the PR once its required checks are green.
 Verify the annotated tag points to the merged main commit and the Release run
 publishes all three assets with matching checksums. Local tests do not establish
 that repository settings permit PR creation or that a hosted release succeeded.
